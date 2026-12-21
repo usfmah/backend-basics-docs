@@ -118,6 +118,9 @@ export function LessonView({
 
           </header>
 
+          <details key={lesson.id} className="mobile-toc"><summary>On this page</summary>
+          {headings.map(h=><button key={h.id} onClick={()=>document.getElementById(h.id)?.scrollIntoView()}>{h.text}</button>)}
+          </details>
           {markdown && (
             <MarkdownRenderer
               markdown={markdown}

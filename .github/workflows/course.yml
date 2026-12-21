@@ -1,0 +1,86 @@
+name: Verify curriculum and publish releases
+on:
+  pull_request:
+    branches: [curriculum-v2]
+  push:
+    branches: [curriculum-v2]
+    tags: ['course-release-*']
+permissions:
+  contents: read
+concurrency:
+  group: course-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: usfmah/Docuflow
+          ref: v2-release
+          path: .work/Docuflow
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build and test the local teaching service
+        working-directory: .work/Docuflow
+        run: |
+          npm ci
+          docker compose up -d --wait
+          source local.sh
+          node migrate.mjs
+          npm test
+      - name: Run SQL, local programs, and the intake client
+        working-directory: platform
+        run: |
+          npm ci
+          export PROJECT="$GITHUB_WORKSPACE/.work/Docuflow"
+          source "$PROJECT/local.sh"
+          node scripts/sql.mjs
+          export LAB_PASSWORD="$(node -p 'crypto.randomUUID()')"
+          INITIAL_PASSWORD="$LAB_PASSWORD" node "$PROJECT/invite.mjs" alex acme writer
+          PORT=3300 node "$PROJECT/dist/main.js" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:3300/health/ready
+          CHECK_TAGS=1 INTEGRATION=1 npm run validate
+      - name: Build and test the static reader
+        working-directory: platform
+        run: |
+          npx playwright install --with-deps chromium
+          npm run build
+          npm run smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: course
+          path: platform/dist
+  publish:
+    if: startsWith(github.ref, 'refs/tags/course-release-')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+    concurrency: publish-gh-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: course
+          path: incoming
+      - name: Advance the Pages branch and request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git rm -r --ignore-unmatch assets index.html
+          mv incoming/assets incoming/index.html .
+          touch .nojekyll
+          git add assets index.html .nojekyll
+          git diff --cached --quiet || git commit -m "Publish $GITHUB_SHA"
+          git push origin HEAD:gh-pages
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"

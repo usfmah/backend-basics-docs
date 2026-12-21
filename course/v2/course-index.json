@@ -464,14 +464,28 @@
       "checkpoint": "v2-events"
     },
     {
+      "id": "intake",
+      "arcId": "10",
+      "title": "Run the full intake journey",
+      "mainSubject": "Verify a private upload through search and signed download",
+      "estimatedMinutes": 55,
+      "reference": "https://nodejs.org/en/learn",
+      "type": "practical",
+      "contentFile": "lessons/intake.md",
+      "courseLessonNumber": 30,
+      "prerequisites": [
+        "events"
+      ]
+    },
+    {
       "id": "load",
       "arcId": "10",
-      "courseLessonNumber": 30,
+      "courseLessonNumber": 31,
       "title": "Measure before scaling",
       "mainSubject": "Measure concurrent latency and identify a shared limit",
       "estimatedMinutes": 65,
       "prerequisites": [
-        "events"
+        "intake"
       ],
       "reference": "https://pdos.csail.mit.edu/6.824/",
       "type": "practical",
@@ -480,7 +494,7 @@
     {
       "id": "containers",
       "arcId": "11",
-      "courseLessonNumber": 31,
+      "courseLessonNumber": 32,
       "title": "A repeatable release",
       "mainSubject": "Build an image and trace a connection between containers",
       "estimatedMinutes": 75,
@@ -494,7 +508,7 @@
     {
       "id": "release",
       "arcId": "11",
-      "courseLessonNumber": 32,
+      "courseLessonNumber": 33,
       "title": "From commit to public HTTPS",
       "mainSubject": "Gate a release and verify a public host from another network",
       "estimatedMinutes": 95,
@@ -509,7 +523,7 @@
     {
       "id": "restore",
       "arcId": "11",
-      "courseLessonNumber": 33,
+      "courseLessonNumber": 34,
       "title": "Prove recovery",
       "mainSubject": "Restore into a clean database and decide when to roll back",
       "estimatedMinutes": 75,

@@ -16,8 +16,8 @@ function parseLessonIdFromHash(): string | null {
 }
 
 export function App() {
-  const [light,setLight]=useState(()=>localStorage.getItem("flow-theme")==="light")
-  useEffect(()=>{document.documentElement.classList.toggle("light",light);localStorage.setItem("flow-theme",light?"light":"dark")},[light])
+  const [light,setLight]=useState(()=>{try{return localStorage.getItem("flow-theme")==="light"}catch{return false}})
+  useEffect(()=>{document.documentElement.classList.toggle("light",light);try{localStorage.setItem("flow-theme",light?"light":"dark")}catch{}},[light])
   const [activeLessonId, setActiveLessonId] = useState<string | null>(() =>
     parseLessonIdFromHash(),
   );

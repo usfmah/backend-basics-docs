@@ -1387,3 +1387,11 @@ a:hover {
 .theme-switch{display:block;margin:1rem 1rem 0 auto;padding:.45rem .8rem;border:1px solid var(--border-strong);border-radius:5px;color:var(--text-primary)}
 :focus-visible{outline:2px solid var(--concepts-accent);outline-offset:2px}
 .comparison select{max-width:100%;padding:.65rem;font:inherit;color:var(--text-primary);background:var(--bg-surface)}
+.lesson-article,.unit-row,.overview-container{min-width:0;overflow-wrap:anywhere}
+.prose-content :not(pre)>code {white-space:normal;overflow-wrap:anywhere}
+.prose-content pre {overflow-wrap:normal}
+.mobile-toc{display:none}
+@media(max-width:1180px){
+ .mobile-toc{display:block;margin:1rem 0}
+ .mobile-toc button{display:block;color:var(--concepts-accent);text-align:left;padding:.5rem 0}
+}
