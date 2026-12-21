@@ -16,6 +16,8 @@ function parseLessonIdFromHash(): string | null {
 }
 
 export function App() {
+  const [light,setLight]=useState(()=>localStorage.getItem("flow-theme")==="light")
+  useEffect(()=>{document.documentElement.classList.toggle("light",light);localStorage.setItem("flow-theme",light?"light":"dark")},[light])
   const [activeLessonId, setActiveLessonId] = useState<string | null>(() =>
     parseLessonIdFromHash(),
   );
@@ -87,6 +89,7 @@ export function App() {
       />
 
       <main className="main-content">
+        <button className="theme-switch" aria-pressed={light} onClick={()=>setLight(!light)}>{light?"Dark":"Light"} theme</button>
         {activeLesson ? (
           <LessonView
             lesson={activeLesson}

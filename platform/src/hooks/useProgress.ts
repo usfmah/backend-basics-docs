@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { courseIndex } from '../data/courseLoader';
+import { archive,courseIndex } from '../data/courseLoader';
 
-const STORAGE_KEY = 'bffp_docuflow_completed_lessons_v1';
+const STORAGE_KEY = archive ? 'bffp_docuflow_completed_lessons_v1' : 'docuflow.v2';
 
 function readInitial(): string[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => courseIndex.lessons.some(l=>l.id===x)) : [];
   } catch {
     return [];
   }

@@ -8,7 +8,7 @@ function ensureMermaidInit() {
   mermaid.initialize({
     startOnLoad: false,
     theme: 'dark',
-    securityLevel: 'loose',
+    securityLevel: 'strict',
     fontFamily: 'Source Sans 3, system-ui, sans-serif',
     themeVariables: {
       darkMode: true,
@@ -32,7 +32,7 @@ interface MermaidDiagramProps {
 }
 
 export function MermaidDiagram({ chart }: MermaidDiagramProps) {
-  const reactId = useId().replace(/:/g, '');
+  const reactId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 

@@ -6,7 +6,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { courseIndex } from '../data/courseLoader';
+import { courseIndex, getLessonMarkdown } from '../data/courseLoader';
 import type { CourseLesson } from '../types/course';
 
 interface SidebarProps {
@@ -38,7 +38,7 @@ export function Sidebar({
   const [openArcs, setOpenArcs] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     courseIndex.arcs.forEach((arc, idx) => {
-      initial[arc.id] = idx === 0;
+      initial[arc.id] = idx === 0 || courseIndex.lessons.some(l=>l.id===activeLessonId && l.arcId===arc.id);
     });
     return initial;
   });
@@ -53,8 +53,8 @@ export function Sidebar({
         if (!normalizedQuery) return true;
         return (
           l.title.toLowerCase().includes(normalizedQuery) ||
-          l.originalVideoTitle.toLowerCase().includes(normalizedQuery) ||
-          l.domain.toLowerCase().includes(normalizedQuery) ||
+          (getLessonMarkdown(l) ?? "").toLowerCase().includes(normalizedQuery) ||
+          l.mainSubject.toLowerCase().includes(normalizedQuery) ||
           String(l.courseLessonNumber).padStart(2, '0').includes(normalizedQuery)
         );
       });

@@ -1,11 +1,17 @@
 import rawCourseIndex from '@content/course-index.json';
 import type { CourseIndex, CourseLesson, CurriculumArc, TocHeading } from '../types/course';
 
-export const courseIndex = rawCourseIndex as unknown as CourseIndex;
+import modern from '../../../course/v2/course-index.json';
+export const archive = new URLSearchParams(location.search).has('archive')
+export const courseIndex:CourseIndex = archive ? {
+ arcs:rawCourseIndex.arcs,
+ lessons:rawCourseIndex.lessons.map(l=>({...l,reference:l.videoUrl,prerequisites:[],contentFile:l.contentFile!}))
+} : modern;
+
 
 // Dynamically load all published markdown lessons from course/content/lessons/*.md
 const lessonMarkdownModules = import.meta.glob<string>(
-  '../../../course/content/lessons/*.md',
+  ['../../../course/content/lessons/*.md','../../../course/v2/lessons/*.md'],
   {
     query: '?raw',
     import: 'default',
