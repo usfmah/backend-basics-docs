@@ -1,0 +1,2639 @@
+{
+  "arcs": [
+    {
+      "id": "1",
+      "title": "Module 1 \u2014 Backend Engineering Foundations",
+      "shortTitle": "Backend Foundations",
+      "description": "How servers work beneath frameworks: processes, memory, filesystems, sockets, DNS, TCP/UDP, HTTP/TLS, proxies, and building a raw HTTP server."
+    },
+    {
+      "id": "2",
+      "title": "Module 2 \u2014 Node.js, TypeScript, and NestJS",
+      "shortTitle": "Node.js, TypeScript & NestJS",
+      "description": "Language transition for programmers, V8 and libuv internals, the event loop, async I/O, dependency injection, NestJS lifecycle, and DocuFlow Milestone 1."
+    },
+    {
+      "id": "3",
+      "title": "Module 3 \u2014 API Engineering",
+      "shortTitle": "API Engineering",
+      "description": "HTTP semantics, REST resource design, serialization, DTO runtime validation, layered architecture, pagination, ETags, idempotency, and DocuFlow Milestone 2."
+    },
+    {
+      "id": "4",
+      "title": "Module 4 \u2014 Database Engineering",
+      "shortTitle": "Database Engineering",
+      "description": "Relational modeling, SQL, storage pages, WAL, B-tree indexes, EXPLAIN plans, ACID, MVCC, isolation levels, locking, pooling, migrations, TypeORM vs SQL, and Milestone 3."
+    },
+    {
+      "id": "5",
+      "title": "Module 5 \u2014 Authentication, Authorization, and Security",
+      "shortTitle": "Auth, Access & Security",
+      "description": "Password hashing, sessions, cookies, JWTs, API keys, OAuth 2.0/OIDC, RBAC, multi-tenant isolation, OWASP defenses, rate limiting, secrets, and Milestone 4."
+    },
+    {
+      "id": "6",
+      "title": "Module 6 \u2014 Files and Object Storage",
+      "shortTitle": "Files & Object Storage",
+      "description": "Binary encodings, Buffers, streams and backpressure, multipart uploads, S3 object storage, presigned URLs, SHA-256 verification, quotas, cleanup, and Milestone 5."
+    },
+    {
+      "id": "7",
+      "title": "Module 7 \u2014 Background Processing",
+      "shortTitle": "Background Processing",
+      "description": "Async workloads, message brokers, delivery guarantees, retries, DLQs, PostgreSQL SKIP LOCKED queues, transactional outbox, BullMQ, PDF extraction, and Milestone 6."
+    },
+    {
+      "id": "8",
+      "title": "Module 8 \u2014 Caching and Search",
+      "shortTitle": "Caching & Search",
+      "description": "Cache-aside, TTL, eviction, invalidation, stampedes, Redis, inverted indexes, tokenization, BM25 ranking, PostgreSQL FTS, Elasticsearch pipelines, and Milestone 7."
+    },
+    {
+      "id": "9",
+      "title": "Module 9 \u2014 Reliability and Observability",
+      "shortTitle": "Reliability & Observability",
+      "description": "Fault tolerance, timeouts, retry storms, circuit breakers, structured logs, correlation IDs, metrics, tracing, health probes, graceful shutdown, SLOs, and Milestone 8A."
+    },
+    {
+      "id": "10",
+      "title": "Module 10 \u2014 Integrations and Scaling",
+      "shortTitle": "Integrations & Scaling",
+      "description": "Signed webhooks, outbox delivery, SSE, WebSockets, OpenAPI 3.1, profiling, load testing, horizontal scaling, replication, distributed consistency, and Milestone 8B."
+    },
+    {
+      "id": "11",
+      "title": "Module 11 \u2014 Production Engineering",
+      "shortTitle": "Production Engineering",
+      "description": "Linux operations, containers, multi-stage Docker, Compose, GitHub Actions CI/CD, reverse proxies, DNS/TLS, zero-downtime migrations, backups, rollbacks, and Milestones 9\u201310."
+    }
+  ],
+  "lessons": [
+    {
+      "id": "what-is-backend",
+      "arcId": "1",
+      "courseLessonNumber": 1,
+      "title": "What Backend Engineering Is and Client-Server Architecture",
+      "mainSubject": "Understand the role of backend systems, trust boundaries, state ownership, and request-response communication.",
+      "estimatedMinutes": 45,
+      "prerequisites": [],
+      "relatedLessons": [
+        "processes-threads-io"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/what-is-backend.md",
+      "references": [
+        {
+          "title": "MDN: Client-Server Overview",
+          "url": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/First_steps/Client-Server_overview"
+        },
+        {
+          "title": "System Design Primer",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/First_steps/Client-Server_overview"
+    },
+    {
+      "id": "processes-threads-io",
+      "arcId": "1",
+      "courseLessonNumber": 2,
+      "title": "Processes, Threads, and CPU-Bound vs I/O-Bound Work",
+      "mainSubject": "Distinguish OS processes from threads, trace context switching, and predict how CPU-bound and I/O-bound workloads behave under concurrency.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "what-is-backend"
+      ],
+      "relatedLessons": [
+        "memory-persistence-filesystems"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/processes-threads-io.md",
+      "references": [
+        {
+          "title": "Operating Systems: Three Easy Pieces (OSTEP)",
+          "url": "https://pages.cs.wisc.edu/~remzi/OSTEP/"
+        },
+        {
+          "title": "UC Berkeley CS162: Operating Systems",
+          "url": "https://cs162.org/"
+        }
+      ],
+      "reference": "https://pages.cs.wisc.edu/~remzi/OSTEP/"
+    },
+    {
+      "id": "memory-persistence-filesystems",
+      "arcId": "1",
+      "courseLessonNumber": 3,
+      "title": "Memory, Persistence, and How File Systems Work",
+      "mainSubject": "Separate volatile process RAM from durable disk storage, understand page caches and fsync, and observe crash-consistency hazards.",
+      "estimatedMinutes": 50,
+      "prerequisites": [
+        "processes-threads-io"
+      ],
+      "relatedLessons": [
+        "what-is-backend",
+        "networking-ip-sockets-dns"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/memory-persistence-filesystems.md",
+      "references": [
+        {
+          "title": "OSTEP: Persistence Chapters",
+          "url": "https://pages.cs.wisc.edu/~remzi/OSTEP/"
+        },
+        {
+          "title": "Node.js File System Documentation",
+          "url": "https://nodejs.org/en/learn"
+        }
+      ],
+      "reference": "https://pages.cs.wisc.edu/~remzi/OSTEP/"
+    },
+    {
+      "id": "networking-ip-sockets-dns",
+      "arcId": "1",
+      "courseLessonNumber": 4,
+      "title": "IP Addresses, Ports, Sockets, and DNS Resolution",
+      "mainSubject": "Trace how hostnames resolve through DNS into IP addresses, how sockets bind to interfaces and ports, and how to diagnose connection failures.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "memory-persistence-filesystems"
+      ],
+      "relatedLessons": [
+        "processes-threads-io",
+        "protocol-layers-tcp-udp"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/networking-ip-sockets-dns.md",
+      "references": [
+        {
+          "title": "Stanford CS144: Computer Networking",
+          "url": "https://cs144.github.io/"
+        },
+        {
+          "title": "MDN: DNS & Networking Basics",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP"
+        }
+      ],
+      "reference": "https://cs144.github.io/"
+    },
+    {
+      "id": "protocol-layers-tcp-udp",
+      "arcId": "1",
+      "courseLessonNumber": 5,
+      "title": "Network Protocol Layering, TCP, and UDP",
+      "mainSubject": "Analyze the TCP/IP stack, the three-way handshake, flow and congestion control, head-of-line blocking, and when UDP is preferred.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "networking-ip-sockets-dns"
+      ],
+      "relatedLessons": [
+        "memory-persistence-filesystems",
+        "http-https-tls"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/protocol-layers-tcp-udp.md",
+      "references": [
+        {
+          "title": "Stanford CS144: Computer Networking",
+          "url": "https://cs144.github.io/"
+        },
+        {
+          "title": "Backend Engineer's Guide",
+          "url": "https://github.com/djeada/Backend-Engineers-Guide"
+        }
+      ],
+      "reference": "https://cs144.github.io/"
+    },
+    {
+      "id": "http-https-tls",
+      "arcId": "1",
+      "courseLessonNumber": 6,
+      "title": "HTTP, HTTPS, TLS, and the End-to-End Request Lifecycle",
+      "mainSubject": "Dissect raw HTTP/1.1 messages, compare HTTP/1.1 through HTTP/3, trace the TLS 1.3 handshake, and follow a request from browser to server response.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "protocol-layers-tcp-udp"
+      ],
+      "relatedLessons": [
+        "networking-ip-sockets-dns",
+        "proxies-load-balancers"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/http-https-tls.md",
+      "references": [
+        {
+          "title": "MDN: HTTP Overview",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP"
+        },
+        {
+          "title": "MDN: Transport Layer Security (TLS)",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP"
+    },
+    {
+      "id": "proxies-load-balancers",
+      "arcId": "1",
+      "courseLessonNumber": 7,
+      "title": "Reverse Proxies, API Gateways, and Load Balancers",
+      "mainSubject": "Explain L4 versus L7 proxying, TLS termination, forwarding headers, upstream connection pooling, and health-based traffic routing.",
+      "estimatedMinutes": 50,
+      "prerequisites": [
+        "http-https-tls"
+      ],
+      "relatedLessons": [
+        "protocol-layers-tcp-udp",
+        "minimal-http-server"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/proxies-load-balancers.md",
+      "references": [
+        {
+          "title": "System Design Primer: Load Balancers & Reverse Proxies",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        },
+        {
+          "title": "The Architecture of Open Source Applications",
+          "url": "https://aosabook.org/"
+        }
+      ],
+      "reference": "https://github.com/donnemartin/system-design-primer"
+    },
+    {
+      "id": "minimal-http-server",
+      "arcId": "1",
+      "courseLessonNumber": 8,
+      "title": "Building a Minimal HTTP Server Without a Framework",
+      "mainSubject": "Implement a raw Node.js HTTP server using node:http, parse routes and JSON streams manually, inspect wire traffic with curl, and write automated HTTP assertions.",
+      "estimatedMinutes": 75,
+      "prerequisites": [
+        "proxies-load-balancers"
+      ],
+      "relatedLessons": [
+        "http-https-tls"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/minimal-http-server.md",
+      "references": [
+        {
+          "title": "Node.js HTTP Module Learn Guide",
+          "url": "https://nodejs.org/en/learn"
+        },
+        {
+          "title": "Build Your Own X",
+          "url": "https://github.com/codecrafters-io/build-your-own-x"
+        }
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "milestone": "Foundation Lab"
+    },
+    {
+      "id": "js-ts-for-programmers",
+      "arcId": "2",
+      "courseLessonNumber": 9,
+      "title": "JavaScript and TypeScript Transition Guide for Programmers",
+      "mainSubject": "Bridge from Java, C++, Python, or C# to modern JavaScript and TypeScript: structural typing, closures, prototypes, strict compiler options, and type erasure.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "minimal-http-server"
+      ],
+      "relatedLessons": [
+        "nodejs-runtime-event-loop"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/js-ts-for-programmers.md",
+      "references": [
+        {
+          "title": "TypeScript Handbook",
+          "url": "https://www.typescriptlang.org/docs/"
+        },
+        {
+          "title": "MDN JavaScript Guide",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide"
+        }
+      ],
+      "reference": "https://www.typescriptlang.org/docs/"
+    },
+    {
+      "id": "nodejs-runtime-event-loop",
+      "arcId": "2",
+      "courseLessonNumber": 10,
+      "title": "Node.js Internals, V8, libuv, and the Event Loop",
+      "mainSubject": "Explain how V8, libuv, the event loop phases, microtask queues, and the thread pool execute concurrent I/O on a single JavaScript thread.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "js-ts-for-programmers"
+      ],
+      "relatedLessons": [
+        "async-io-promises-errors"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/nodejs-runtime-event-loop.md",
+      "references": [
+        {
+          "title": "Node.js Event Loop Guide",
+          "url": "https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick"
+        },
+        {
+          "title": "Node.js Best Practices",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://nodejs.org/en/learn/asynchronous-work/event-loop-timers-and-nexttick"
+    },
+    {
+      "id": "async-io-promises-errors",
+      "arcId": "2",
+      "courseLessonNumber": 11,
+      "title": "Asynchronous I/O, Promises, and Error Propagation",
+      "mainSubject": "Master Promise states, async/await execution order, concurrent Promise combinators, AbortSignal cancellation, and unhandled rejection hazards.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "nodejs-runtime-event-loop"
+      ],
+      "relatedLessons": [
+        "js-ts-for-programmers",
+        "modules-packages-streams"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/async-io-promises-errors.md",
+      "references": [
+        {
+          "title": "MDN: Using Promises",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises"
+        },
+        {
+          "title": "Node.js Asynchronous Work",
+          "url": "https://nodejs.org/en/learn"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises"
+    },
+    {
+      "id": "modules-packages-streams",
+      "arcId": "2",
+      "courseLessonNumber": 12,
+      "title": "ESM Modules, Package Management, Buffers, and Streams",
+      "mainSubject": "Configure NodeNext ESM modules, understand npm lockfiles and semantic versioning, and introduce Buffers and streaming I/O fundamentals.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "async-io-promises-errors"
+      ],
+      "relatedLessons": [
+        "nodejs-runtime-event-loop",
+        "why-frameworks-nestjs-architecture"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/modules-packages-streams.md",
+      "references": [
+        {
+          "title": "Node.js ECMAScript Modules",
+          "url": "https://nodejs.org/api/esm.html"
+        },
+        {
+          "title": "TypeScript Modules Reference",
+          "url": "https://www.typescriptlang.org/docs/handbook/modules/introduction.html"
+        }
+      ],
+      "reference": "https://nodejs.org/api/esm.html"
+    },
+    {
+      "id": "why-frameworks-nestjs-architecture",
+      "arcId": "2",
+      "courseLessonNumber": 13,
+      "title": "Why Backend Frameworks Exist and NestJS Architecture",
+      "mainSubject": "Evaluate what HTTP frameworks standardize, understand TypeScript decorators and reflect-metadata, and map NestJS modules, controllers, and providers.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "modules-packages-streams"
+      ],
+      "relatedLessons": [
+        "async-io-promises-errors",
+        "di-ioc-providers"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/why-frameworks-nestjs-architecture.md",
+      "references": [
+        {
+          "title": "NestJS Overview",
+          "url": "https://docs.nestjs.com/"
+        },
+        {
+          "title": "TypeScript Decorators",
+          "url": "https://www.typescriptlang.org/docs/handbook/decorators.html"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/"
+    },
+    {
+      "id": "di-ioc-providers",
+      "arcId": "2",
+      "courseLessonNumber": 14,
+      "title": "Dependency Injection, Inversion of Control, and Providers",
+      "mainSubject": "Build manual constructor injection from scratch, explain IoC containers, trace NestJS provider registration and scopes, and replace dependencies in tests.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "why-frameworks-nestjs-architecture"
+      ],
+      "relatedLessons": [
+        "modules-packages-streams",
+        "nestjs-request-lifecycle"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/di-ioc-providers.md",
+      "references": [
+        {
+          "title": "NestJS Custom Providers & DI",
+          "url": "https://docs.nestjs.com/fundamentals/custom-providers"
+        },
+        {
+          "title": "NestJS Testing Guide",
+          "url": "https://docs.nestjs.com/fundamentals/testing"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/fundamentals/custom-providers"
+    },
+    {
+      "id": "nestjs-request-lifecycle",
+      "arcId": "2",
+      "courseLessonNumber": 15,
+      "title": "Middleware, Pipes, Guards, Interceptors, and Exception Filters",
+      "mainSubject": "Trace the exact NestJS execution pipeline from incoming socket to serialized response and assign cross-cutting concerns to the right layer.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "di-ioc-providers"
+      ],
+      "relatedLessons": [
+        "why-frameworks-nestjs-architecture",
+        "docuflow-bootstrap-health"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/nestjs-request-lifecycle.md",
+      "references": [
+        {
+          "title": "NestJS Request Lifecycle",
+          "url": "https://docs.nestjs.com/faq/request-lifecycle"
+        },
+        {
+          "title": "NestJS Exception Filters & Pipes",
+          "url": "https://docs.nestjs.com/exception-filters"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/faq/request-lifecycle"
+    },
+    {
+      "id": "docuflow-bootstrap-health",
+      "arcId": "2",
+      "courseLessonNumber": 16,
+      "title": "DocuFlow Milestone 1: Bootstrapping NestJS and Health Endpoints",
+      "mainSubject": "Create the DocuFlow NestJS 12 ESM workspace from scratch, configure strict TypeScript and Vitest, bind locally, and implement and test the /health endpoint.",
+      "estimatedMinutes": 75,
+      "prerequisites": [
+        "nestjs-request-lifecycle"
+      ],
+      "relatedLessons": [
+        "di-ioc-providers",
+        "docuflow-modular-architecture"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-bootstrap-health.md",
+      "references": [
+        {
+          "title": "NestJS First Steps",
+          "url": "https://docs.nestjs.com/first-steps"
+        },
+        {
+          "title": "Node.js Best Practices",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/first-steps",
+      "milestone": "Milestone 1 \u2014 First Application"
+    },
+    {
+      "id": "docuflow-modular-architecture",
+      "arcId": "2",
+      "courseLessonNumber": 17,
+      "title": "DocuFlow Milestone 1: Modular Architecture and Test Harness",
+      "mainSubject": "Structure DocuFlow into feature modules with injected services, build a reusable Supertest integration harness, and verify dependency replacement in tests.",
+      "estimatedMinutes": 75,
+      "prerequisites": [
+        "docuflow-bootstrap-health"
+      ],
+      "relatedLessons": [
+        "nestjs-request-lifecycle"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-modular-architecture.md",
+      "references": [
+        {
+          "title": "NestJS Modules",
+          "url": "https://docs.nestjs.com/modules"
+        },
+        {
+          "title": "NestJS Testing",
+          "url": "https://docs.nestjs.com/fundamentals/testing"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/modules",
+      "milestone": "Milestone 1 \u2014 First Application"
+    },
+    {
+      "id": "http-methods-status-codes",
+      "arcId": "3",
+      "courseLessonNumber": 18,
+      "title": "HTTP Methods, Status Codes, and Wire Semantics",
+      "mainSubject": "Apply exact RFC semantics for safe and idempotent methods, status code families (2xx, 3xx, 4xx, 5xx), and standard response headers.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "docuflow-modular-architecture"
+      ],
+      "relatedLessons": [
+        "rest-routing-resources"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/http-methods-status-codes.md",
+      "references": [
+        {
+          "title": "MDN: HTTP Request Methods",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Methods"
+        },
+        {
+          "title": "MDN: HTTP Response Status Codes",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Methods"
+    },
+    {
+      "id": "rest-routing-resources",
+      "arcId": "3",
+      "courseLessonNumber": 19,
+      "title": "REST Architecture, Routing, and Resource Modeling",
+      "mainSubject": "Design resource hierarchies, multi-tenant URL namespaces, collection vs singleton endpoints, and URL routing algorithms.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "http-methods-status-codes"
+      ],
+      "relatedLessons": [
+        "serialization-validation-dtos"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/rest-routing-resources.md",
+      "references": [
+        {
+          "title": "MDN: HTTP & REST Basics",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP"
+        },
+        {
+          "title": "Backend Engineering with TypeScript",
+          "url": "https://github.com/alexvervloet/learn-javascript-backend-engineering"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP"
+    },
+    {
+      "id": "serialization-validation-dtos",
+      "arcId": "3",
+      "courseLessonNumber": 20,
+      "title": "Serialization, Deserialization, DTOs, and Runtime Validation",
+      "mainSubject": "Prevent mass-assignment and type-confusion bugs by separating wire DTOs from domain models and validating untrusted JSON at runtime.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "rest-routing-resources"
+      ],
+      "relatedLessons": [
+        "http-methods-status-codes",
+        "layered-architecture-errors"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/serialization-validation-dtos.md",
+      "references": [
+        {
+          "title": "NestJS Validation",
+          "url": "https://docs.nestjs.com/techniques/validation"
+        },
+        {
+          "title": "OWASP Input Validation Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/techniques/validation"
+    },
+    {
+      "id": "layered-architecture-errors",
+      "arcId": "3",
+      "courseLessonNumber": 21,
+      "title": "Controllers, Services, Repositories, and Exception Handling",
+      "mainSubject": "Enforce strict boundaries between HTTP transport, business rules, and storage adapters, and map domain errors to consistent HTTP error envelopes.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "serialization-validation-dtos"
+      ],
+      "relatedLessons": [
+        "rest-routing-resources",
+        "versioning-pagination-filtering"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/layered-architecture-errors.md",
+      "references": [
+        {
+          "title": "NestJS Exception Filters",
+          "url": "https://docs.nestjs.com/exception-filters"
+        },
+        {
+          "title": "Node.js Best Practices: Error Handling",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/exception-filters"
+    },
+    {
+      "id": "versioning-pagination-filtering",
+      "arcId": "3",
+      "courseLessonNumber": 22,
+      "title": "API Versioning, Pagination, and Filtering Patterns",
+      "mainSubject": "Compare URI vs header versioning, evaluate offset vs keyset (cursor) pagination under concurrent writes, and validate filter query parameters safely.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "layered-architecture-errors"
+      ],
+      "relatedLessons": [
+        "serialization-validation-dtos",
+        "idempotency-etags-contracts"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/versioning-pagination-filtering.md",
+      "references": [
+        {
+          "title": "NestJS Versioning",
+          "url": "https://docs.nestjs.com/techniques/versioning"
+        },
+        {
+          "title": "Full Stack Open",
+          "url": "https://fullstackopen.com/en/"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/techniques/versioning"
+    },
+    {
+      "id": "idempotency-etags-contracts",
+      "arcId": "3",
+      "courseLessonNumber": 23,
+      "title": "Idempotency Keys, Conditional Requests, ETags, and API Contracts",
+      "mainSubject": "Make non-idempotent POST writes retry-safe with idempotency keys, implement ETag/If-None-Match 304 revalidation and optimistic If-Match updates.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "versioning-pagination-filtering"
+      ],
+      "relatedLessons": [
+        "layered-architecture-errors",
+        "docuflow-documents-crud"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/idempotency-etags-contracts.md",
+      "references": [
+        {
+          "title": "MDN: HTTP Conditional Requests",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Conditional_requests"
+        },
+        {
+          "title": "MDN: ETag Header",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Conditional_requests"
+    },
+    {
+      "id": "docuflow-documents-crud",
+      "arcId": "3",
+      "courseLessonNumber": 24,
+      "title": "DocuFlow Milestone 2: Workspace-Scoped Document CRUD and Validation",
+      "mainSubject": "Implement the workspace-scoped Documents module with repository interfaces, strict runtime DTO validation, mass-assignment rejection, and structured exception filters.",
+      "estimatedMinutes": 85,
+      "prerequisites": [
+        "idempotency-etags-contracts"
+      ],
+      "relatedLessons": [
+        "versioning-pagination-filtering",
+        "docuflow-pagination-etags-tests"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-documents-crud.md",
+      "references": [
+        {
+          "title": "NestJS Controllers",
+          "url": "https://docs.nestjs.com/controllers"
+        },
+        {
+          "title": "NestJS Pipes",
+          "url": "https://docs.nestjs.com/pipes"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/controllers",
+      "milestone": "Milestone 2 \u2014 Document Management API"
+    },
+    {
+      "id": "docuflow-pagination-etags-tests",
+      "arcId": "3",
+      "courseLessonNumber": 25,
+      "title": "DocuFlow Milestone 2: Pagination, Filtering, ETags, and Idempotency",
+      "mainSubject": "Add validated pagination and status filtering, SHA-256 ETags with 304 Not Modified revalidation, Idempotency-Key support on creation, and full contract tests.",
+      "estimatedMinutes": 85,
+      "prerequisites": [
+        "docuflow-documents-crud"
+      ],
+      "relatedLessons": [
+        "idempotency-etags-contracts"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-pagination-etags-tests.md",
+      "references": [
+        {
+          "title": "MDN: HTTP Caching & Validators",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching"
+        },
+        {
+          "title": "NestJS Testing",
+          "url": "https://docs.nestjs.com/fundamentals/testing"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching",
+      "milestone": "Milestone 2 \u2014 Document Management API"
+    },
+    {
+      "id": "why-databases-relational-model",
+      "arcId": "4",
+      "courseLessonNumber": 26,
+      "title": "Why Databases Exist, the Relational Model, and SQL Foundations",
+      "mainSubject": "Understand why flat files fail under concurrent reads and writes, master relational tuples, keys, joins, aggregations, and parameterized SQL queries.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "docuflow-pagination-etags-tests"
+      ],
+      "relatedLessons": [
+        "constraints-relationships-normalization"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/why-databases-relational-model.md",
+      "references": [
+        {
+          "title": "CMU 15-445: Database Systems",
+          "url": "https://15445.courses.cs.cmu.edu/"
+        },
+        {
+          "title": "PostgreSQL Documentation",
+          "url": "https://www.postgresql.org/docs/"
+        }
+      ],
+      "reference": "https://15445.courses.cs.cmu.edu/"
+    },
+    {
+      "id": "constraints-relationships-normalization",
+      "arcId": "4",
+      "courseLessonNumber": 27,
+      "title": "Relationships, Integrity Constraints, and Normalization",
+      "mainSubject": "Model one-to-many and many-to-many relationships, enforce invariants with CHECK/UNIQUE/FOREIGN KEY constraints, and balance normalization with read patterns.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "why-databases-relational-model"
+      ],
+      "relatedLessons": [
+        "storage-pages-wal-btrees"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/constraints-relationships-normalization.md",
+      "references": [
+        {
+          "title": "PostgreSQL Constraints",
+          "url": "https://www.postgresql.org/docs/current/ddl-constraints.html"
+        },
+        {
+          "title": "CMU 15-445: Database Systems",
+          "url": "https://15445.courses.cs.cmu.edu/"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/ddl-constraints.html"
+    },
+    {
+      "id": "storage-pages-wal-btrees",
+      "arcId": "4",
+      "courseLessonNumber": 28,
+      "title": "Database Storage Engines, WAL, and B-Tree Indexes",
+      "mainSubject": "Explore 8 KB heap pages, the buffer pool, Write-Ahead Logging for crash recovery, and how B-tree indexes turn O(N) table scans into O(log N) lookups.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "constraints-relationships-normalization"
+      ],
+      "relatedLessons": [
+        "why-databases-relational-model",
+        "query-execution-explain-plans"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/storage-pages-wal-btrees.md",
+      "references": [
+        {
+          "title": "CMU 15-445: Storage & Indexes",
+          "url": "https://15445.courses.cs.cmu.edu/"
+        },
+        {
+          "title": "PostgreSQL Indexes",
+          "url": "https://www.postgresql.org/docs/current/indexes.html"
+        }
+      ],
+      "reference": "https://15445.courses.cs.cmu.edu/"
+    },
+    {
+      "id": "query-execution-explain-plans",
+      "arcId": "4",
+      "courseLessonNumber": 29,
+      "title": "Query Execution, Cost Estimation, and EXPLAIN ANALYZE",
+      "mainSubject": "Read PostgreSQL execution plans, compare Seq Scan, Index Scan, Bitmap Scan, and Index-Only Scan, and diagnose composite index column ordering.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "storage-pages-wal-btrees"
+      ],
+      "relatedLessons": [
+        "constraints-relationships-normalization",
+        "transactions-acid-mvcc"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/query-execution-explain-plans.md",
+      "references": [
+        {
+          "title": "PostgreSQL Using EXPLAIN",
+          "url": "https://www.postgresql.org/docs/current/using-explain.html"
+        },
+        {
+          "title": "CMU 15-721: Advanced Database Systems",
+          "url": "https://15721.courses.cs.cmu.edu/"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/using-explain.html"
+    },
+    {
+      "id": "transactions-acid-mvcc",
+      "arcId": "4",
+      "courseLessonNumber": 30,
+      "title": "Transactions, ACID Guarantees, and MVCC Internals",
+      "mainSubject": "Trace Atomicity, Consistency, Isolation, and Durability, and explain how PostgreSQL Multi-Version Concurrency Control lets readers and writers run without blocking each other.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "query-execution-explain-plans"
+      ],
+      "relatedLessons": [
+        "storage-pages-wal-btrees",
+        "isolation-locking-deadlocks"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/transactions-acid-mvcc.md",
+      "references": [
+        {
+          "title": "PostgreSQL Concurrency Control",
+          "url": "https://www.postgresql.org/docs/current/mvcc.html"
+        },
+        {
+          "title": "CMU 15-445: Concurrency Control",
+          "url": "https://15445.courses.cs.cmu.edu/"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/mvcc.html"
+    },
+    {
+      "id": "isolation-locking-deadlocks",
+      "arcId": "4",
+      "courseLessonNumber": 31,
+      "title": "Isolation Levels, Concurrency Anomalies, Locks, and Deadlocks",
+      "mainSubject": "Reproduce dirty reads, non-repeatable reads, phantoms, and write skew; compare Read Committed, Repeatable Read, and Serializable; apply row locks and avoid deadlocks.",
+      "estimatedMinutes": 70,
+      "prerequisites": [
+        "transactions-acid-mvcc"
+      ],
+      "relatedLessons": [
+        "query-execution-explain-plans",
+        "connection-pooling-migrations"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/isolation-locking-deadlocks.md",
+      "references": [
+        {
+          "title": "PostgreSQL Transaction Isolation",
+          "url": "https://www.postgresql.org/docs/current/transaction-iso.html"
+        },
+        {
+          "title": "PostgreSQL Explicit Locking",
+          "url": "https://www.postgresql.org/docs/current/explicit-locking.html"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/transaction-iso.html"
+    },
+    {
+      "id": "connection-pooling-migrations",
+      "arcId": "4",
+      "courseLessonNumber": 32,
+      "title": "Connection Pooling, Schema Migrations, and Advisory Locks",
+      "mainSubject": "Size PostgreSQL connection pools safely, prevent transaction leakage across pooled sessions, and write idempotent, advisory-locked forward SQL migrations.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "isolation-locking-deadlocks"
+      ],
+      "relatedLessons": [
+        "transactions-acid-mvcc",
+        "raw-sql-vs-orm-typeorm"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/connection-pooling-migrations.md",
+      "references": [
+        {
+          "title": "PostgreSQL Advisory Locks",
+          "url": "https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS"
+        },
+        {
+          "title": "PostgreSQL Connection Pooling",
+          "url": "https://www.postgresql.org/docs/"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS"
+    },
+    {
+      "id": "raw-sql-vs-orm-typeorm",
+      "arcId": "4",
+      "courseLessonNumber": 33,
+      "title": "Repository Abstractions: Raw SQL (pg) vs TypeORM Trade-Offs",
+      "mainSubject": "Compare hand-written parameterized SQL against TypeORM entities, repositories, and query builders across type safety, N+1 queries, migrations, and SQL transparency.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "connection-pooling-migrations"
+      ],
+      "relatedLessons": [
+        "isolation-locking-deadlocks",
+        "docuflow-postgres-schema-migrations"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/raw-sql-vs-orm-typeorm.md",
+      "references": [
+        {
+          "title": "TypeORM Documentation",
+          "url": "https://typeorm.io/"
+        },
+        {
+          "title": "PostgreSQL SQL Reference",
+          "url": "https://www.postgresql.org/docs/"
+        }
+      ],
+      "reference": "https://typeorm.io/"
+    },
+    {
+      "id": "docuflow-postgres-schema-migrations",
+      "arcId": "4",
+      "courseLessonNumber": 34,
+      "title": "DocuFlow Milestone 3: PostgreSQL Schema, Migrations, and Pooled Repository",
+      "mainSubject": "Stand up PostgreSQL 17 with Docker Compose, build the advisory-locked SQL migration runner, and replace DocuFlow's in-memory store with a pooled parameterized SQL repository.",
+      "estimatedMinutes": 95,
+      "prerequisites": [
+        "raw-sql-vs-orm-typeorm"
+      ],
+      "relatedLessons": [
+        "connection-pooling-migrations",
+        "docuflow-transactions-typeorm-tuning"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-postgres-schema-migrations.md",
+      "references": [
+        {
+          "title": "PostgreSQL Documentation",
+          "url": "https://www.postgresql.org/docs/"
+        },
+        {
+          "title": "NestJS Lifecycle Events",
+          "url": "https://docs.nestjs.com/fundamentals/lifecycle-events"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/",
+      "milestone": "Milestone 3 \u2014 Persistence"
+    },
+    {
+      "id": "docuflow-transactions-typeorm-tuning",
+      "arcId": "4",
+      "courseLessonNumber": 35,
+      "title": "DocuFlow Milestone 3: Concurrency-Safe Writes, TypeORM Comparison, and Query Tuning",
+      "mainSubject": "Implement transaction helpers, prove concurrent duplicate title serialization (201 vs 409), build a parallel TypeORM repository adapter for comparison, and verify EXPLAIN plans.",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "docuflow-postgres-schema-migrations"
+      ],
+      "relatedLessons": [
+        "raw-sql-vs-orm-typeorm"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-transactions-typeorm-tuning.md",
+      "references": [
+        {
+          "title": "TypeORM Documentation",
+          "url": "https://typeorm.io/"
+        },
+        {
+          "title": "PostgreSQL Using EXPLAIN",
+          "url": "https://www.postgresql.org/docs/current/using-explain.html"
+        }
+      ],
+      "reference": "https://typeorm.io/",
+      "milestone": "Milestone 3 \u2014 Persistence"
+    },
+    {
+      "id": "identity-passwords-hashing",
+      "arcId": "5",
+      "courseLessonNumber": 36,
+      "title": "Identity, Trust, Password Hashing, and Salts",
+      "mainSubject": "Separate authentication from authorization, explain why fast hashes fail for passwords, and implement memory-hard scrypt/Argon2 hashing with per-user salts and constant-time comparison.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "docuflow-transactions-typeorm-tuning"
+      ],
+      "relatedLessons": [
+        "sessions-cookies-bearer-tokens"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/identity-passwords-hashing.md",
+      "references": [
+        {
+          "title": "OWASP Password Storage Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"
+        },
+        {
+          "title": "The Copenhagen Book",
+          "url": "https://thecopenhagenbook.com/"
+        }
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"
+    },
+    {
+      "id": "sessions-cookies-bearer-tokens",
+      "arcId": "5",
+      "courseLessonNumber": 37,
+      "title": "Stateful Sessions, Cookies, and Opaque Bearer Tokens",
+      "mainSubject": "Design server-side revocable sessions, store only cryptographic token digests, configure HttpOnly/Secure/SameSite cookies, and compare cookie vs Bearer transport.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "identity-passwords-hashing"
+      ],
+      "relatedLessons": [
+        "jwt-refresh-api-keys"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/sessions-cookies-bearer-tokens.md",
+      "references": [
+        {
+          "title": "The Copenhagen Book: Sessions",
+          "url": "https://thecopenhagenbook.com/sessions"
+        },
+        {
+          "title": "OWASP Session Management Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"
+        }
+      ],
+      "reference": "https://thecopenhagenbook.com/sessions"
+    },
+    {
+      "id": "jwt-refresh-api-keys",
+      "arcId": "5",
+      "courseLessonNumber": 38,
+      "title": "JWTs, Access and Refresh Tokens, and API Keys",
+      "mainSubject": "Inspect JWT header/payload/signature internals, analyze revocation and algorithm-confusion pitfalls, design refresh token rotation, and build prefix-indexed API keys.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "sessions-cookies-bearer-tokens"
+      ],
+      "relatedLessons": [
+        "identity-passwords-hashing",
+        "oauth2-oidc-fundamentals"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/jwt-refresh-api-keys.md",
+      "references": [
+        {
+          "title": "OWASP JSON Web Token Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html"
+        },
+        {
+          "title": "The Copenhagen Book",
+          "url": "https://thecopenhagenbook.com/"
+        }
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html"
+    },
+    {
+      "id": "oauth2-oidc-fundamentals",
+      "arcId": "5",
+      "courseLessonNumber": 39,
+      "title": "OAuth 2.0 and OpenID Connect from First Principles",
+      "mainSubject": "Trace the Authorization Code flow with PKCE, distinguish delegated authorization (OAuth 2.0) from federated identity (OIDC ID tokens), and avoid state/redirect vulnerabilities.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "jwt-refresh-api-keys"
+      ],
+      "relatedLessons": [
+        "sessions-cookies-bearer-tokens",
+        "rbac-multitenancy-isolation"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/oauth2-oidc-fundamentals.md",
+      "references": [
+        {
+          "title": "The Copenhagen Book: OAuth",
+          "url": "https://thecopenhagenbook.com/oauth"
+        },
+        {
+          "title": "OWASP OAuth 2.0 Security",
+          "url": "https://cheatsheetseries.owasp.org/"
+        }
+      ],
+      "reference": "https://thecopenhagenbook.com/oauth"
+    },
+    {
+      "id": "rbac-multitenancy-isolation",
+      "arcId": "5",
+      "courseLessonNumber": 40,
+      "title": "RBAC, Multi-Tenancy Models, and Tenant Isolation Boundaries",
+      "mainSubject": "Compare shared-table, schema-per-tenant, and database-per-tenant isolation, design workspace role models, and prevent IDOR and cross-tenant data leaks.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "oauth2-oidc-fundamentals"
+      ],
+      "relatedLessons": [
+        "jwt-refresh-api-keys",
+        "web-security-cors-csrf-xss-injection"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/rbac-multitenancy-isolation.md",
+      "references": [
+        {
+          "title": "OWASP Authorization Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+        },
+        {
+          "title": "PostgreSQL Row Security Policies",
+          "url": "https://www.postgresql.org/docs/current/ddl-rowsecurity.html"
+        }
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+    },
+    {
+      "id": "web-security-cors-csrf-xss-injection",
+      "arcId": "5",
+      "courseLessonNumber": 41,
+      "title": "CORS, CSRF, XSS, SQL Injection, and OWASP Defenses",
+      "mainSubject": "Trace exact exploit mechanics for CORS misconfiguration, CSRF, stored/reflected XSS, and SQL injection, and apply layered HTTP security headers and parameterized defenses.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "rbac-multitenancy-isolation"
+      ],
+      "relatedLessons": [
+        "oauth2-oidc-fundamentals",
+        "rate-limiting-secrets-config"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/web-security-cors-csrf-xss-injection.md",
+      "references": [
+        {
+          "title": "OWASP Cheat Sheet Series",
+          "url": "https://cheatsheetseries.owasp.org/"
+        },
+        {
+          "title": "MDN: Cross-Origin Resource Sharing (CORS)",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS"
+        }
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/"
+    },
+    {
+      "id": "rate-limiting-secrets-config",
+      "arcId": "5",
+      "courseLessonNumber": 42,
+      "title": "Rate Limiting, Secure Configuration, and Secrets Management",
+      "mainSubject": "Implement token-bucket and sliding-window rate limiters, bound expensive auth concurrency, and separate secrets from source control with rotation-ready configuration.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "web-security-cors-csrf-xss-injection"
+      ],
+      "relatedLessons": [
+        "rbac-multitenancy-isolation",
+        "docuflow-auth-sessions"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/rate-limiting-secrets-config.md",
+      "references": [
+        {
+          "title": "OWASP Secrets Management Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html"
+        },
+        {
+          "title": "Node.js Best Practices: Security",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html"
+    },
+    {
+      "id": "docuflow-auth-sessions",
+      "arcId": "5",
+      "courseLessonNumber": 43,
+      "title": "DocuFlow Milestone 4: Users, Password Hashing, and Revocable Sessions",
+      "mainSubject": "Add the identity migration, implement scrypt password hashing with timing-safe verification, build POST/DELETE /api/v1/sessions with rate limiting, and test revocation.",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "rate-limiting-secrets-config"
+      ],
+      "relatedLessons": [
+        "web-security-cors-csrf-xss-injection",
+        "docuflow-rbac-tenant-isolation"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-auth-sessions.md",
+      "references": [
+        {
+          "title": "The Copenhagen Book",
+          "url": "https://thecopenhagenbook.com/"
+        },
+        {
+          "title": "Node.js Crypto Documentation",
+          "url": "https://nodejs.org/api/crypto.html"
+        }
+      ],
+      "reference": "https://thecopenhagenbook.com/",
+      "milestone": "Milestone 4 \u2014 Identity and Multi-Tenancy"
+    },
+    {
+      "id": "docuflow-rbac-tenant-isolation",
+      "arcId": "5",
+      "courseLessonNumber": 44,
+      "title": "DocuFlow Milestone 4: Workspace RBAC, Tenant Isolation, and Security Tests",
+      "mainSubject": "Implement WorkspaceAccessGuard enforcing live membership and reader/writer/admin roles, audit all SQL queries for tenant scoping, and write cross-tenant isolation tests.",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "docuflow-auth-sessions"
+      ],
+      "relatedLessons": [
+        "rate-limiting-secrets-config"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-rbac-tenant-isolation.md",
+      "references": [
+        {
+          "title": "NestJS Guards",
+          "url": "https://docs.nestjs.com/guards"
+        },
+        {
+          "title": "OWASP Authorization Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/guards",
+      "milestone": "Milestone 4 \u2014 Identity and Multi-Tenancy"
+    },
+    {
+      "id": "binary-data-buffers-encodings",
+      "arcId": "6",
+      "courseLessonNumber": 45,
+      "title": "Binary Data, Character Encodings, Buffers, and Magic Bytes",
+      "mainSubject": "Manipulate raw bytes with Node.js Buffers, diagnose UTF-8 multibyte boundary corruption, compare Base64 overhead, and validate files by magic bytes rather than filenames.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "docuflow-rbac-tenant-isolation"
+      ],
+      "relatedLessons": [
+        "streams-backpressure-multipart"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/binary-data-buffers-encodings.md",
+      "references": [
+        {
+          "title": "Node.js Buffer Documentation",
+          "url": "https://nodejs.org/api/buffer.html"
+        },
+        {
+          "title": "MDN: TextDecoder",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/API/TextDecoder"
+        }
+      ],
+      "reference": "https://nodejs.org/api/buffer.html"
+    },
+    {
+      "id": "streams-backpressure-multipart",
+      "arcId": "6",
+      "courseLessonNumber": 46,
+      "title": "Streams, Backpressure, and Multipart Form Uploads",
+      "mainSubject": "Move large files with constant memory using Readable/Writable/Transform streams and pipeline(), explain highWaterMark backpressure, and parse multipart/form-data boundaries.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "binary-data-buffers-encodings"
+      ],
+      "relatedLessons": [
+        "object-storage-s3-fundamentals"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/streams-backpressure-multipart.md",
+      "references": [
+        {
+          "title": "Node.js Streams Documentation",
+          "url": "https://nodejs.org/api/stream.html"
+        },
+        {
+          "title": "MDN: HTTP Multipart Form Data",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Methods/POST"
+        }
+      ],
+      "reference": "https://nodejs.org/api/stream.html"
+    },
+    {
+      "id": "object-storage-s3-fundamentals",
+      "arcId": "6",
+      "courseLessonNumber": 47,
+      "title": "Local Disk Limitations, Object Storage, and S3-Compatible APIs",
+      "mainSubject": "Explain why local disks break horizontal scaling and container restarts, model immutable object keys in private S3 buckets, and trace S3 request signing (SigV4).",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "streams-backpressure-multipart"
+      ],
+      "relatedLessons": [
+        "binary-data-buffers-encodings",
+        "presigned-urls-multipart-s3"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/object-storage-s3-fundamentals.md",
+      "references": [
+        {
+          "title": "AWS S3 User Guide",
+          "url": "https://docs.aws.amazon.com/s3/"
+        },
+        {
+          "title": "System Design Primer",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        }
+      ],
+      "reference": "https://docs.aws.amazon.com/s3/"
+    },
+    {
+      "id": "presigned-urls-multipart-s3",
+      "arcId": "6",
+      "courseLessonNumber": 48,
+      "title": "Presigned URLs, Direct-to-Storage Uploads, and S3 Multipart Uploads",
+      "mainSubject": "Offload large file transfers directly from client to object storage with short-lived presigned PUT/GET URLs and design resumable S3 multipart uploads for big files.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "object-storage-s3-fundamentals"
+      ],
+      "relatedLessons": [
+        "streams-backpressure-multipart",
+        "integrity-quotas-cleanup"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/presigned-urls-multipart-s3.md",
+      "references": [
+        {
+          "title": "AWS S3 Presigned URLs",
+          "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html"
+        },
+        {
+          "title": "AWS S3 Multipart Upload Overview",
+          "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html"
+        }
+      ],
+      "reference": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html"
+    },
+    {
+      "id": "integrity-quotas-cleanup",
+      "arcId": "6",
+      "courseLessonNumber": 49,
+      "title": "File Validation, SHA-256 Integrity, Concurrent Quotas, and Orphan Cleanup",
+      "mainSubject": "Verify uploaded bytes via SHA-256 checksums and magic headers, enforce workspace storage quotas without race conditions, and garbage-collect abandoned objects safely.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "presigned-urls-multipart-s3"
+      ],
+      "relatedLessons": [
+        "object-storage-s3-fundamentals",
+        "docuflow-s3-presigned-uploads"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/integrity-quotas-cleanup.md",
+      "references": [
+        {
+          "title": "OWASP File Upload Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"
+        },
+        {
+          "title": "AWS S3 Object Lifecycle Management",
+          "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html"
+        }
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"
+    },
+    {
+      "id": "docuflow-s3-presigned-uploads",
+      "arcId": "6",
+      "courseLessonNumber": 50,
+      "title": "DocuFlow Milestone 5: Private S3 Storage, Presigned Uploads, and PDF/Text Validation",
+      "mainSubject": "Connect DocuFlow to an S3-compatible bucket, generate tenant-scoped object keys, support both presigned direct uploads and verified PDF/text uploads with magic-byte and UTF-8 checks.",
+      "estimatedMinutes": 95,
+      "prerequisites": [
+        "integrity-quotas-cleanup"
+      ],
+      "relatedLessons": [
+        "presigned-urls-multipart-s3",
+        "docuflow-quotas-downloads-cleanup"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-s3-presigned-uploads.md",
+      "references": [
+        {
+          "title": "AWS SDK for JavaScript v3 S3 Client",
+          "url": "https://docs.aws.amazon.com/s3/"
+        },
+        {
+          "title": "Node.js Crypto & Streams",
+          "url": "https://nodejs.org/en/learn"
+        }
+      ],
+      "reference": "https://docs.aws.amazon.com/s3/",
+      "milestone": "Milestone 5 \u2014 Document Storage"
+    },
+    {
+      "id": "docuflow-quotas-downloads-cleanup",
+      "arcId": "6",
+      "courseLessonNumber": 51,
+      "title": "DocuFlow Milestone 5: Integrity Verification, Quotas, Secure Downloads, and Cleanup",
+      "mainSubject": "Implement atomic PostgreSQL quota accounting, SHA-256 verification on upload finalization, authorized 60-second presigned downloads with Content-Disposition: attachment, and orphan cleanup.",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "docuflow-s3-presigned-uploads"
+      ],
+      "relatedLessons": [
+        "integrity-quotas-cleanup"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-quotas-downloads-cleanup.md",
+      "references": [
+        {
+          "title": "AWS S3 Presigned URLs",
+          "url": "https://docs.aws.amazon.com/s3/"
+        },
+        {
+          "title": "PostgreSQL Explicit Locking",
+          "url": "https://www.postgresql.org/docs/current/explicit-locking.html"
+        }
+      ],
+      "reference": "https://docs.aws.amazon.com/s3/",
+      "milestone": "Milestone 5 \u2014 Document Storage"
+    },
+    {
+      "id": "sync-vs-async-queues-brokers",
+      "arcId": "7",
+      "courseLessonNumber": 52,
+      "title": "Synchronous vs Asynchronous Workloads, Queues, and Message Brokers",
+      "mainSubject": "Decide when work must leave the HTTP request cycle, model producers, queues, and consumers, and compare in-process tasks, DB queues, Redis queues, and dedicated brokers.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "docuflow-quotas-downloads-cleanup"
+      ],
+      "relatedLessons": [
+        "delivery-guarantees-retries-dlq"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/sync-vs-async-queues-brokers.md",
+      "references": [
+        {
+          "title": "System Design Primer: Asynchronism",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        },
+        {
+          "title": "BullMQ Documentation",
+          "url": "https://docs.bullmq.io/"
+        }
+      ],
+      "reference": "https://github.com/donnemartin/system-design-primer"
+    },
+    {
+      "id": "delivery-guarantees-retries-dlq",
+      "arcId": "7",
+      "courseLessonNumber": 53,
+      "title": "Delivery Guarantees, Acknowledgments, Backoff, Idempotency, and DLQs",
+      "mainSubject": "Distinguish at-most-once, at-least-once, and effectively-once processing, design idempotent consumers, apply exponential backoff with jitter, and quarantine poison pills in a DLQ.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "sync-vs-async-queues-brokers"
+      ],
+      "relatedLessons": [
+        "postgres-queues-transactional-outbox"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/delivery-guarantees-retries-dlq.md",
+      "references": [
+        {
+          "title": "MIT 6.5840: Distributed Systems",
+          "url": "https://pdos.csail.mit.edu/6.824/"
+        },
+        {
+          "title": "Google SRE Book: Handling Overload",
+          "url": "https://sre.google/books/"
+        }
+      ],
+      "reference": "https://pdos.csail.mit.edu/6.824/"
+    },
+    {
+      "id": "postgres-queues-transactional-outbox",
+      "arcId": "7",
+      "courseLessonNumber": 54,
+      "title": "PostgreSQL Job Queues, Leases, Fencing, and Transactional Outbox",
+      "mainSubject": "Eliminate dual-write bugs using the transactional outbox pattern, claim jobs concurrently with FOR UPDATE SKIP LOCKED, and prevent stale workers from corrupting state with fencing tokens.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "delivery-guarantees-retries-dlq"
+      ],
+      "relatedLessons": [
+        "sync-vs-async-queues-brokers",
+        "redis-queues-bullmq-architecture"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/postgres-queues-transactional-outbox.md",
+      "references": [
+        {
+          "title": "PostgreSQL Row-Level Locks (SKIP LOCKED)",
+          "url": "https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE"
+        },
+        {
+          "title": "PostgreSQL Documentation",
+          "url": "https://www.postgresql.org/docs/"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE"
+    },
+    {
+      "id": "redis-queues-bullmq-architecture",
+      "arcId": "7",
+      "courseLessonNumber": 55,
+      "title": "Redis-Backed Queues, BullMQ Internals, Concurrency, and Crash Recovery",
+      "mainSubject": "Trace how BullMQ uses Redis lists, sorted sets, and Lua scripts for atomic job state transitions, stalled-job detection, worker concurrency, and sandboxed processors.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "postgres-queues-transactional-outbox"
+      ],
+      "relatedLessons": [
+        "delivery-guarantees-retries-dlq",
+        "pdf-text-extraction-ingestion"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/redis-queues-bullmq-architecture.md",
+      "references": [
+        {
+          "title": "BullMQ Architecture & Guide",
+          "url": "https://docs.bullmq.io/"
+        },
+        {
+          "title": "Redis Documentation",
+          "url": "https://redis.io/docs/latest/"
+        }
+      ],
+      "reference": "https://docs.bullmq.io/"
+    },
+    {
+      "id": "pdf-text-extraction-ingestion",
+      "arcId": "7",
+      "courseLessonNumber": 56,
+      "title": "Document Parsing, PDF Text Extraction, and CPU-Safe Ingestion",
+      "mainSubject": "Understand PDF internal object/stream structure, extract text and metadata safely with timeouts and memory bounds, and prevent CPU-heavy parsing from starving the event loop.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "redis-queues-bullmq-architecture"
+      ],
+      "relatedLessons": [
+        "postgres-queues-transactional-outbox",
+        "docuflow-job-leasing-workers"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/pdf-text-extraction-ingestion.md",
+      "references": [
+        {
+          "title": "Node.js Worker Threads",
+          "url": "https://nodejs.org/api/worker_threads.html"
+        },
+        {
+          "title": "Node.js Performance & Event Loop",
+          "url": "https://nodejs.org/en/learn"
+        }
+      ],
+      "reference": "https://nodejs.org/api/worker_threads.html"
+    },
+    {
+      "id": "docuflow-job-leasing-workers",
+      "arcId": "7",
+      "courseLessonNumber": 57,
+      "title": "DocuFlow Milestone 6: Durable Job Scheduling, Leasing, and Crash Recovery",
+      "mainSubject": "Add the processing pipeline migration, implement atomic FOR UPDATE SKIP LOCKED job leasing with attempt fencing and lease expiry recovery, and test competing workers.",
+      "estimatedMinutes": 95,
+      "prerequisites": [
+        "pdf-text-extraction-ingestion"
+      ],
+      "relatedLessons": [
+        "redis-queues-bullmq-architecture",
+        "docuflow-pdf-extraction-pipeline"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-job-leasing-workers.md",
+      "references": [
+        {
+          "title": "PostgreSQL Locking & Indexes",
+          "url": "https://www.postgresql.org/docs/"
+        },
+        {
+          "title": "NestJS Lifecycle Hooks",
+          "url": "https://docs.nestjs.com/fundamentals/lifecycle-events"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/",
+      "milestone": "Milestone 6 \u2014 Processing Pipeline"
+    },
+    {
+      "id": "docuflow-pdf-extraction-pipeline",
+      "arcId": "7",
+      "courseLessonNumber": 58,
+      "title": "DocuFlow Milestone 6: Real PDF and Text Extraction, Retries, and DLQ Handling",
+      "mainSubject": "Wire real PDF and UTF-8 text extraction into the ingestion worker, record extracted content and page metadata, apply exponential backoff on transient failures, and route poison jobs to dead_letter_jobs.",
+      "estimatedMinutes": 95,
+      "prerequisites": [
+        "docuflow-job-leasing-workers"
+      ],
+      "relatedLessons": [
+        "pdf-text-extraction-ingestion",
+        "lab-bullmq-worker-comparison"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-pdf-extraction-pipeline.md",
+      "references": [
+        {
+          "title": "Node.js Worker Threads & Streams",
+          "url": "https://nodejs.org/en/learn"
+        },
+        {
+          "title": "BullMQ Patterns",
+          "url": "https://docs.bullmq.io/"
+        }
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "milestone": "Milestone 6 \u2014 Processing Pipeline"
+    },
+    {
+      "id": "lab-bullmq-worker-comparison",
+      "arcId": "7",
+      "courseLessonNumber": 59,
+      "title": "Standalone Lab: Building a BullMQ Document Worker and Comparing Queue Architectures",
+      "mainSubject": "Build a complete standalone Redis + BullMQ producer/worker pipeline with retries, stalled-job recovery, and concurrency controls, and compare operational trade-offs against PostgreSQL queues.",
+      "estimatedMinutes": 80,
+      "prerequisites": [
+        "docuflow-pdf-extraction-pipeline"
+      ],
+      "relatedLessons": [
+        "docuflow-job-leasing-workers"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/lab-bullmq-worker-comparison.md",
+      "references": [
+        {
+          "title": "BullMQ Guide",
+          "url": "https://docs.bullmq.io/"
+        },
+        {
+          "title": "Redis Documentation",
+          "url": "https://redis.io/docs/latest/"
+        }
+      ],
+      "reference": "https://docs.bullmq.io/",
+      "milestone": "Architecture Comparison Lab"
+    },
+    {
+      "id": "caching-fundamentals-invalidation",
+      "arcId": "8",
+      "courseLessonNumber": 60,
+      "title": "Caching Fundamentals, Cache-Aside, TTL, Eviction, and Invalidation",
+      "mainSubject": "Analyze cache-aside, read-through, write-through, and write-behind patterns, eviction policies (LRU/LFU), TTL selection, and why cache invalidation is subtle under concurrency.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "lab-bullmq-worker-comparison"
+      ],
+      "relatedLessons": [
+        "cache-stampedes-consistency-redis"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/caching-fundamentals-invalidation.md",
+      "references": [
+        {
+          "title": "Redis Caching Guides",
+          "url": "https://redis.io/docs/latest/"
+        },
+        {
+          "title": "System Design Primer: Cache",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        }
+      ],
+      "reference": "https://redis.io/docs/latest/"
+    },
+    {
+      "id": "cache-stampedes-consistency-redis",
+      "arcId": "8",
+      "courseLessonNumber": 61,
+      "title": "Cache Stampedes, Stale Data, and Redis Internals and Failure Modes",
+      "mainSubject": "Prevent thundering herds with request coalescing and probabilistic early expiration, understand Redis single-threaded data structures and persistence (RDB/AOF), and design fail-open caches.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "caching-fundamentals-invalidation"
+      ],
+      "relatedLessons": [
+        "full-text-search-inverted-indexes"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/cache-stampedes-consistency-redis.md",
+      "references": [
+        {
+          "title": "Redis Data Types & Persistence",
+          "url": "https://redis.io/docs/latest/"
+        },
+        {
+          "title": "Google SRE Book",
+          "url": "https://sre.google/books/"
+        }
+      ],
+      "reference": "https://redis.io/docs/latest/"
+    },
+    {
+      "id": "full-text-search-inverted-indexes",
+      "arcId": "8",
+      "courseLessonNumber": 62,
+      "title": "Full-Text Search, Tokenization, Inverted Indexes, and BM25 Ranking",
+      "mainSubject": "Explain why SQL LIKE '%term%' forces full table scans, build an inverted index from scratch in Node.js, trace lexing/stemming/stop-words, and compute TF-IDF and BM25 relevance scores.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "cache-stampedes-consistency-redis"
+      ],
+      "relatedLessons": [
+        "caching-fundamentals-invalidation",
+        "postgres-fts-vs-elasticsearch"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/full-text-search-inverted-indexes.md",
+      "references": [
+        {
+          "title": "PostgreSQL Full Text Search",
+          "url": "https://www.postgresql.org/docs/current/textsearch.html"
+        },
+        {
+          "title": "Elasticsearch Guide",
+          "url": "https://www.elastic.co/docs"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/textsearch.html"
+    },
+    {
+      "id": "postgres-fts-vs-elasticsearch",
+      "arcId": "8",
+      "courseLessonNumber": 63,
+      "title": "PostgreSQL Full-Text Search vs Elasticsearch and Indexing Pipelines",
+      "mainSubject": "Compare PostgreSQL tsvector/GIN indexes against Elasticsearch shards, analyzers, and near-real-time refresh cycles, and design reliable outbox-driven search synchronization.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "full-text-search-inverted-indexes"
+      ],
+      "relatedLessons": [
+        "cache-stampedes-consistency-redis",
+        "docuflow-postgres-search"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/postgres-fts-vs-elasticsearch.md",
+      "references": [
+        {
+          "title": "PostgreSQL Text Search Indexes",
+          "url": "https://www.postgresql.org/docs/current/textsearch-indexes.html"
+        },
+        {
+          "title": "Elasticsearch Documentation",
+          "url": "https://www.elastic.co/docs"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/textsearch-indexes.html"
+    },
+    {
+      "id": "docuflow-postgres-search",
+      "arcId": "8",
+      "courseLessonNumber": 64,
+      "title": "DocuFlow Milestone 7: Tenant-Scoped Full-Text Search and GIN Indexes",
+      "mainSubject": "Add a generated tsvector column and GIN index, implement ranked tenant-scoped phrase search with websearch_to_tsquery, snippets, and pagination, and verify cross-tenant search isolation.",
+      "estimatedMinutes": 85,
+      "prerequisites": [
+        "postgres-fts-vs-elasticsearch"
+      ],
+      "relatedLessons": [
+        "full-text-search-inverted-indexes",
+        "docuflow-redis-caching"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-postgres-search.md",
+      "references": [
+        {
+          "title": "PostgreSQL Full Text Search",
+          "url": "https://www.postgresql.org/docs/current/textsearch.html"
+        },
+        {
+          "title": "PostgreSQL GIN Indexes",
+          "url": "https://www.postgresql.org/docs/current/gin.html"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/textsearch.html",
+      "milestone": "Milestone 7 \u2014 Search and Caching"
+    },
+    {
+      "id": "docuflow-redis-caching",
+      "arcId": "8",
+      "courseLessonNumber": 65,
+      "title": "DocuFlow Milestone 7: Redis Caching, Invalidation, and Fail-Open Degradation",
+      "mainSubject": "Add Redis to DocuFlow, cache tenant-scoped dashboard counts with bounded TTLs and explicit invalidation hooks, prevent cross-tenant key collisions, and test graceful degradation when Redis is down.",
+      "estimatedMinutes": 85,
+      "prerequisites": [
+        "docuflow-postgres-search"
+      ],
+      "relatedLessons": [
+        "postgres-fts-vs-elasticsearch",
+        "lab-elasticsearch-indexing-pipeline"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-redis-caching.md",
+      "references": [
+        {
+          "title": "Redis Node.js Client & Docs",
+          "url": "https://redis.io/docs/latest/"
+        },
+        {
+          "title": "Node.js Best Practices",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://redis.io/docs/latest/",
+      "milestone": "Milestone 7 \u2014 Search and Caching"
+    },
+    {
+      "id": "lab-elasticsearch-indexing-pipeline",
+      "arcId": "8",
+      "courseLessonNumber": 66,
+      "title": "Standalone Lab: Dedicated Elasticsearch Search and Outbox Sync Pipeline",
+      "mainSubject": "Implement a standalone Elasticsearch index mapping, tenant-filtered BM25 query service, and outbox synchronization worker to see when and how a dedicated search engine extends PostgreSQL.",
+      "estimatedMinutes": 80,
+      "prerequisites": [
+        "docuflow-redis-caching"
+      ],
+      "relatedLessons": [
+        "docuflow-postgres-search"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/lab-elasticsearch-indexing-pipeline.md",
+      "references": [
+        {
+          "title": "Elasticsearch Documentation",
+          "url": "https://www.elastic.co/docs"
+        },
+        {
+          "title": "System Design Primer",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        }
+      ],
+      "reference": "https://www.elastic.co/docs",
+      "milestone": "Architecture Comparison Lab"
+    },
+    {
+      "id": "fault-tolerance-timeouts-retries",
+      "arcId": "9",
+      "courseLessonNumber": 67,
+      "title": "Fault Tolerance, Error Classification, Timeouts, and Retry Storms",
+      "mainSubject": "Classify transient vs permanent failures, configure layered timeouts across HTTP/DB/S3/Redis, calculate retry amplification, and use jittered backoff and retry budgets.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "lab-elasticsearch-indexing-pipeline"
+      ],
+      "relatedLessons": [
+        "circuit-breakers-graceful-degradation"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/fault-tolerance-timeouts-retries.md",
+      "references": [
+        {
+          "title": "Google SRE Book: Addressing Cascading Failures",
+          "url": "https://sre.google/books/"
+        },
+        {
+          "title": "Node.js Best Practices",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://sre.google/books/"
+    },
+    {
+      "id": "circuit-breakers-graceful-degradation",
+      "arcId": "9",
+      "courseLessonNumber": 68,
+      "title": "Circuit Breakers, Bulkheads, Load Shedding, and Graceful Degradation",
+      "mainSubject": "Build a working three-state circuit breaker in Node.js, isolate dependency pools with bulkheads, shed excess load early, and degrade non-critical features without dropping core writes.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "fault-tolerance-timeouts-retries"
+      ],
+      "relatedLessons": [
+        "logging-metrics-distributed-tracing"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/circuit-breakers-graceful-degradation.md",
+      "references": [
+        {
+          "title": "Google SRE Book: Handling Overload",
+          "url": "https://sre.google/books/"
+        },
+        {
+          "title": "The Architecture of Open Source Applications",
+          "url": "https://aosabook.org/"
+        }
+      ],
+      "reference": "https://sre.google/books/"
+    },
+    {
+      "id": "logging-metrics-distributed-tracing",
+      "arcId": "9",
+      "courseLessonNumber": 69,
+      "title": "Structured Logging, Request Correlation, Metrics, and Distributed Tracing",
+      "mainSubject": "Propagate X-Request-ID with AsyncLocalStorage, emit safe structured JSON logs, collect RED/USE counters and latency histograms, and trace distributed spans with W3C Trace Context.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "circuit-breakers-graceful-degradation"
+      ],
+      "relatedLessons": [
+        "fault-tolerance-timeouts-retries",
+        "health-checks-shutdown-slos"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/logging-metrics-distributed-tracing.md",
+      "references": [
+        {
+          "title": "Node.js AsyncLocalStorage",
+          "url": "https://nodejs.org/api/async_context.html"
+        },
+        {
+          "title": "Google SRE Book: Monitoring Distributed Systems",
+          "url": "https://sre.google/books/"
+        }
+      ],
+      "reference": "https://nodejs.org/api/async_context.html"
+    },
+    {
+      "id": "health-checks-shutdown-slos",
+      "arcId": "9",
+      "courseLessonNumber": 70,
+      "title": "Liveness and Readiness Probes, Graceful Shutdown, SLIs, and SLOs",
+      "mainSubject": "Separate liveness from readiness to prevent restart storms, drain active requests and workers on SIGTERM, and define measurable SLIs, SLOs, and error budgets.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "logging-metrics-distributed-tracing"
+      ],
+      "relatedLessons": [
+        "circuit-breakers-graceful-degradation",
+        "failure-reproduction-reliability-testing"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/health-checks-shutdown-slos.md",
+      "references": [
+        {
+          "title": "Google SRE Book: Service Level Objectives",
+          "url": "https://sre.google/books/"
+        },
+        {
+          "title": "NestJS Lifecycle & Shutdown Hooks",
+          "url": "https://docs.nestjs.com/fundamentals/lifecycle-events"
+        }
+      ],
+      "reference": "https://sre.google/books/"
+    },
+    {
+      "id": "failure-reproduction-reliability-testing",
+      "arcId": "9",
+      "courseLessonNumber": 71,
+      "title": "Failure Reproduction and Automated Reliability Testing",
+      "mainSubject": "Design fault-injection tests for slow dependencies, dropped connections, duplicate deliveries, and mid-transaction crashes so reliability guarantees are proven rather than assumed.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "health-checks-shutdown-slos"
+      ],
+      "relatedLessons": [
+        "logging-metrics-distributed-tracing",
+        "docuflow-observability-health"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/failure-reproduction-reliability-testing.md",
+      "references": [
+        {
+          "title": "Google SRE Book: Testing for Reliability",
+          "url": "https://sre.google/books/"
+        },
+        {
+          "title": "Node.js Best Practices: Testing",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://sre.google/books/"
+    },
+    {
+      "id": "docuflow-observability-health",
+      "arcId": "9",
+      "courseLessonNumber": 72,
+      "title": "DocuFlow Milestone 8A: Structured Logs, Request IDs, Metrics, and Readiness Probes",
+      "mainSubject": "Instrument DocuFlow with AsyncLocalStorage request correlation, structured JSON logging, RED metrics exposition, and separate /health/live and /health/ready endpoints.",
+      "estimatedMinutes": 85,
+      "prerequisites": [
+        "failure-reproduction-reliability-testing"
+      ],
+      "relatedLessons": [
+        "health-checks-shutdown-slos",
+        "docuflow-shutdown-config-resilience"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-observability-health.md",
+      "references": [
+        {
+          "title": "Node.js AsyncLocalStorage",
+          "url": "https://nodejs.org/api/async_context.html"
+        },
+        {
+          "title": "Google SRE Book",
+          "url": "https://sre.google/books/"
+        }
+      ],
+      "reference": "https://nodejs.org/api/async_context.html",
+      "milestone": "Milestone 8 \u2014 Integrations and Reliability"
+    },
+    {
+      "id": "docuflow-shutdown-config-resilience",
+      "arcId": "9",
+      "courseLessonNumber": 73,
+      "title": "DocuFlow Milestone 8A: Graceful Shutdown, Timeouts, and Fail-Fast Configuration",
+      "mainSubject": "Add strict startup environment validation, HTTP server and dependency timeouts, ordered SIGTERM shutdown draining HTTP, background workers, PostgreSQL, and Redis, and reliability tests.",
+      "estimatedMinutes": 85,
+      "prerequisites": [
+        "docuflow-observability-health"
+      ],
+      "relatedLessons": [
+        "failure-reproduction-reliability-testing"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-shutdown-config-resilience.md",
+      "references": [
+        {
+          "title": "NestJS Lifecycle Events",
+          "url": "https://docs.nestjs.com/fundamentals/lifecycle-events"
+        },
+        {
+          "title": "Node.js HTTP Server Timeouts",
+          "url": "https://nodejs.org/api/http.html"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/fundamentals/lifecycle-events",
+      "milestone": "Milestone 8 \u2014 Integrations and Reliability"
+    },
+    {
+      "id": "webhooks-signatures-outbox",
+      "arcId": "10",
+      "courseLessonNumber": 74,
+      "title": "Webhooks Architecture, HMAC Signatures, Replay Protection, and SSRF Defense",
+      "mainSubject": "Design reliable outbound webhook delivery from a transactional outbox, sign payloads with HMAC-SHA256 and timestamps, block SSRF and open redirects, and support receiver deduplication.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "docuflow-shutdown-config-resilience"
+      ],
+      "relatedLessons": [
+        "realtime-sse-websockets"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/webhooks-signatures-outbox.md",
+      "references": [
+        {
+          "title": "OWASP SSRF Prevention Cheat Sheet",
+          "url": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+        },
+        {
+          "title": "Node.js Crypto HMAC",
+          "url": "https://nodejs.org/api/crypto.html"
+        }
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+    },
+    {
+      "id": "realtime-sse-websockets",
+      "arcId": "10",
+      "courseLessonNumber": 75,
+      "title": "Real-Time Backends: Polling, Server-Sent Events, and WebSockets",
+      "mainSubject": "Compare short/long polling, SSE over HTTP, and full-duplex WebSockets; handle reconnection with Last-Event-ID, authentication over streams, and multi-instance fan-out.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "webhooks-signatures-outbox"
+      ],
+      "relatedLessons": [
+        "openapi-contracts"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/realtime-sse-websockets.md",
+      "references": [
+        {
+          "title": "MDN: Server-Sent Events",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events"
+        },
+        {
+          "title": "MDN: WebSockets API",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events"
+    },
+    {
+      "id": "openapi-contracts",
+      "arcId": "10",
+      "courseLessonNumber": 76,
+      "title": "OpenAPI 3.1 Specifications, Contract Testing, and API Evolution",
+      "mainSubject": "Author machine-readable OpenAPI 3.1 schemas covering routes, DTOs, error shapes, and auth schemes, validate responses against the contract, and manage backward-compatible evolution.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "realtime-sse-websockets"
+      ],
+      "relatedLessons": [
+        "webhooks-signatures-outbox",
+        "docuflow-sse-webhooks"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/openapi-contracts.md",
+      "references": [
+        {
+          "title": "OpenAPI 3.1 Specification",
+          "url": "https://spec.openapis.org/oas/latest.html"
+        },
+        {
+          "title": "NestJS OpenAPI",
+          "url": "https://docs.nestjs.com/openapi/introduction"
+        }
+      ],
+      "reference": "https://spec.openapis.org/oas/latest.html"
+    },
+    {
+      "id": "docuflow-sse-webhooks",
+      "arcId": "10",
+      "courseLessonNumber": 77,
+      "title": "DocuFlow Milestone 8B: Live SSE Document Status and Signed Outbox Webhooks",
+      "mainSubject": "Implement live-authorized SSE document status streaming and transactional-outbox webhook delivery with PostgreSQL triggers, HMAC-SHA256 signing, retries, and SSRF guards.",
+      "estimatedMinutes": 95,
+      "prerequisites": [
+        "openapi-contracts"
+      ],
+      "relatedLessons": [
+        "realtime-sse-websockets",
+        "docuflow-openapi-integration-journey"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-sse-webhooks.md",
+      "references": [
+        {
+          "title": "NestJS Server-Sent Events",
+          "url": "https://docs.nestjs.com/techniques/server-sent-events"
+        },
+        {
+          "title": "PostgreSQL Triggers",
+          "url": "https://www.postgresql.org/docs/current/triggers.html"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/techniques/server-sent-events",
+      "milestone": "Milestone 8 \u2014 Integrations and Reliability"
+    },
+    {
+      "id": "docuflow-openapi-integration-journey",
+      "arcId": "10",
+      "courseLessonNumber": 78,
+      "title": "DocuFlow Milestone 8B: OpenAPI Contract and End-to-End Intake Verification",
+      "mainSubject": "Author DocuFlow's OpenAPI 3.1 specification and run an automated end-to-end client verifying login, presigned PDF upload, ingestion, SSE status, search, signed download, and webhooks.",
+      "estimatedMinutes": 80,
+      "prerequisites": [
+        "docuflow-sse-webhooks"
+      ],
+      "relatedLessons": [
+        "openapi-contracts",
+        "performance-profiling-load-testing"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-openapi-integration-journey.md",
+      "references": [
+        {
+          "title": "OpenAPI Specification",
+          "url": "https://spec.openapis.org/oas/latest.html"
+        },
+        {
+          "title": "Node.js Fetch API",
+          "url": "https://nodejs.org/en/learn"
+        }
+      ],
+      "reference": "https://spec.openapis.org/oas/latest.html",
+      "milestone": "Milestone 8 \u2014 Integrations and Reliability"
+    },
+    {
+      "id": "performance-profiling-load-testing",
+      "arcId": "10",
+      "courseLessonNumber": 79,
+      "title": "Performance Measurement, Latency Percentiles, Profiling, and Load Testing",
+      "mainSubject": "Distinguish throughput from tail latency (p50/p95/p99), avoid coordinated omission, profile CPU flamegraphs and heap allocations in Node.js, and design reproducible load tests.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "docuflow-openapi-integration-journey"
+      ],
+      "relatedLessons": [
+        "docuflow-sse-webhooks",
+        "horizontal-scaling-replication"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/performance-profiling-load-testing.md",
+      "references": [
+        {
+          "title": "Node.js Diagnostics & Profiling",
+          "url": "https://nodejs.org/en/learn/diagnostics"
+        },
+        {
+          "title": "Google SRE Book: Monitoring & Capacity",
+          "url": "https://sre.google/books/"
+        }
+      ],
+      "reference": "https://nodejs.org/en/learn/diagnostics"
+    },
+    {
+      "id": "horizontal-scaling-replication",
+      "arcId": "10",
+      "courseLessonNumber": 80,
+      "title": "Concurrency, Parallelism, Horizontal Scaling, Load Balancing, and DB Replication",
+      "mainSubject": "Eliminate sticky in-memory state for horizontal scaling, compare load balancing algorithms, configure PostgreSQL streaming replication, and handle read-after-write replication lag.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "performance-profiling-load-testing"
+      ],
+      "relatedLessons": [
+        "docuflow-openapi-integration-journey",
+        "distributed-systems-consistency"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/horizontal-scaling-replication.md",
+      "references": [
+        {
+          "title": "PostgreSQL High Availability & Replication",
+          "url": "https://www.postgresql.org/docs/current/high-availability.html"
+        },
+        {
+          "title": "System Design Primer",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/high-availability.html"
+    },
+    {
+      "id": "distributed-systems-consistency",
+      "arcId": "10",
+      "courseLessonNumber": 81,
+      "title": "Distributed Systems Fundamentals: Clocks, Consistency, CAP, and Consensus",
+      "mainSubject": "Explain partial failure, clock skew, linearizability vs eventual consistency, CAP and PACELC trade-offs, and why Raft/Paxos consensus exists.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "horizontal-scaling-replication"
+      ],
+      "relatedLessons": [
+        "performance-profiling-load-testing",
+        "modular-monoliths-vs-microservices"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/distributed-systems-consistency.md",
+      "references": [
+        {
+          "title": "MIT 6.5840: Distributed Systems",
+          "url": "https://pdos.csail.mit.edu/6.824/"
+        },
+        {
+          "title": "System Design Primer",
+          "url": "https://github.com/donnemartin/system-design-primer"
+        }
+      ],
+      "reference": "https://pdos.csail.mit.edu/6.824/"
+    },
+    {
+      "id": "modular-monoliths-vs-microservices",
+      "arcId": "10",
+      "courseLessonNumber": 82,
+      "title": "System Architecture: Modular Monoliths and Microservices Trade-Offs",
+      "mainSubject": "Evaluate operational overhead, distributed transactions, network latency, and team boundaries to decide when a modular monolith outperforms microservices.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "distributed-systems-consistency"
+      ],
+      "relatedLessons": [
+        "horizontal-scaling-replication",
+        "docuflow-load-testing-bottlenecks"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/modular-monoliths-vs-microservices.md",
+      "references": [
+        {
+          "title": "The Architecture of Open Source Applications",
+          "url": "https://aosabook.org/"
+        },
+        {
+          "title": "Backend Engineer's Guide",
+          "url": "https://github.com/djeada/Backend-Engineers-Guide"
+        }
+      ],
+      "reference": "https://aosabook.org/"
+    },
+    {
+      "id": "docuflow-load-testing-bottlenecks",
+      "arcId": "10",
+      "courseLessonNumber": 83,
+      "title": "DocuFlow Scaling Lab: Load Testing, Profiling, and Bottleneck Diagnosis",
+      "mainSubject": "Write a concurrent Node.js load harness targeting DocuFlow's search, counts, and upload paths, measure p50/p95/p99 latency, and isolate connection-pool and event-loop limits.",
+      "estimatedMinutes": 80,
+      "prerequisites": [
+        "modular-monoliths-vs-microservices"
+      ],
+      "relatedLessons": [
+        "distributed-systems-consistency"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-load-testing-bottlenecks.md",
+      "references": [
+        {
+          "title": "Node.js Performance Hooks",
+          "url": "https://nodejs.org/api/perf_hooks.html"
+        },
+        {
+          "title": "PostgreSQL Performance Tips",
+          "url": "https://www.postgresql.org/docs/current/performance-tips.html"
+        }
+      ],
+      "reference": "https://nodejs.org/api/perf_hooks.html",
+      "milestone": "Scaling & Performance Lab"
+    },
+    {
+      "id": "linux-processes-signals-networking",
+      "arcId": "11",
+      "courseLessonNumber": 84,
+      "title": "Linux Server Operations, Processes, Signals, Systemd, and Ports",
+      "mainSubject": "Navigate Linux process trees, POSIX signals (SIGTERM/SIGINT/SIGKILL), file descriptors, ulimits, listening sockets, firewall basics, and systemd service supervision.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "docuflow-load-testing-bottlenecks"
+      ],
+      "relatedLessons": [
+        "containers-docker-multistage"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/linux-processes-signals-networking.md",
+      "references": [
+        {
+          "title": "OSTEP: Virtualization & Processes",
+          "url": "https://pages.cs.wisc.edu/~remzi/OSTEP/"
+        },
+        {
+          "title": "UC Berkeley CS162",
+          "url": "https://cs162.org/"
+        }
+      ],
+      "reference": "https://pages.cs.wisc.edu/~remzi/OSTEP/"
+    },
+    {
+      "id": "containers-docker-multistage",
+      "arcId": "11",
+      "courseLessonNumber": 85,
+      "title": "Containers, Docker Layers, Multi-Stage Builds, and Container Networking",
+      "mainSubject": "Demystify Linux namespaces and cgroups, optimize Dockerfile layer caching, build minimal non-root multi-stage Node.js images, and trace Docker Compose bridge networking and volumes.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "linux-processes-signals-networking"
+      ],
+      "relatedLessons": [
+        "cicd-github-actions-gates"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/containers-docker-multistage.md",
+      "references": [
+        {
+          "title": "Docker Documentation",
+          "url": "https://docs.docker.com/"
+        },
+        {
+          "title": "Docker Multi-Stage Builds",
+          "url": "https://docs.docker.com/build/building/multi-stage/"
+        }
+      ],
+      "reference": "https://docs.docker.com/"
+    },
+    {
+      "id": "cicd-github-actions-gates",
+      "arcId": "11",
+      "courseLessonNumber": 86,
+      "title": "Continuous Integration, Release Gates, and GitHub Actions",
+      "mainSubject": "Design automated pipelines that lint, typecheck, run migrations and integration tests against real services, scan dependencies, and build immutable release artifacts.",
+      "estimatedMinutes": 55,
+      "prerequisites": [
+        "containers-docker-multistage"
+      ],
+      "relatedLessons": [
+        "linux-processes-signals-networking",
+        "reverse-proxies-dns-tls-production"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/cicd-github-actions-gates.md",
+      "references": [
+        {
+          "title": "GitHub Actions Documentation",
+          "url": "https://docs.github.com/en/actions"
+        },
+        {
+          "title": "Node.js Best Practices: Production",
+          "url": "https://github.com/goldbergyoni/nodebestpractices"
+        }
+      ],
+      "reference": "https://docs.github.com/en/actions"
+    },
+    {
+      "id": "reverse-proxies-dns-tls-production",
+      "arcId": "11",
+      "courseLessonNumber": 87,
+      "title": "Reverse Proxies, DNS, TLS Automation, and Production Configuration",
+      "mainSubject": "Configure A/AAAA/CNAME DNS records, automate Let's Encrypt TLS certificates with Caddy or Nginx, pass X-Forwarded-* headers safely, and apply Twelve-Factor production config.",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "cicd-github-actions-gates"
+      ],
+      "relatedLessons": [
+        "containers-docker-multistage",
+        "migrations-backups-rollbacks-incidents"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/reverse-proxies-dns-tls-production.md",
+      "references": [
+        {
+          "title": "MDN: Transport Layer Security",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security"
+        },
+        {
+          "title": "OWASP HTTP Security Headers",
+          "url": "https://cheatsheetseries.owasp.org/"
+        }
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security"
+    },
+    {
+      "id": "migrations-backups-rollbacks-incidents",
+      "arcId": "11",
+      "courseLessonNumber": 88,
+      "title": "Zero-Downtime Migrations, Backups, Rollbacks, and Incident Response",
+      "mainSubject": "Apply expand-and-contract schema changes without table locks, distinguish logical pg_dump backups from WAL PITR, rehearse rollbacks, and run blameless postmortems.",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "reverse-proxies-dns-tls-production"
+      ],
+      "relatedLessons": [
+        "cicd-github-actions-gates",
+        "docuflow-production-tests-hardening"
+      ],
+      "type": "concepts",
+      "contentFile": "lessons/migrations-backups-rollbacks-incidents.md",
+      "references": [
+        {
+          "title": "PostgreSQL Backup and Restore",
+          "url": "https://www.postgresql.org/docs/current/backup.html"
+        },
+        {
+          "title": "Google SRE Book: Managing Incidents",
+          "url": "https://sre.google/books/"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/backup.html"
+    },
+    {
+      "id": "docuflow-production-tests-hardening",
+      "arcId": "11",
+      "courseLessonNumber": 89,
+      "title": "DocuFlow Milestone 9: Comprehensive Security, Concurrency, and Failure Tests",
+      "mainSubject": "Consolidate DocuFlow's automated verification suite covering tenant isolation, concurrent writes, quota races, worker crash recovery, Redis outage degradation, and OpenAPI conformance.",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "migrations-backups-rollbacks-incidents"
+      ],
+      "relatedLessons": [
+        "reverse-proxies-dns-tls-production",
+        "docuflow-docker-compose-cicd"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-production-tests-hardening.md",
+      "references": [
+        {
+          "title": "NestJS Testing",
+          "url": "https://docs.nestjs.com/fundamentals/testing"
+        },
+        {
+          "title": "OWASP Verification",
+          "url": "https://cheatsheetseries.owasp.org/"
+        }
+      ],
+      "reference": "https://docs.nestjs.com/fundamentals/testing",
+      "milestone": "Milestone 9 \u2014 Production Readiness"
+    },
+    {
+      "id": "docuflow-docker-compose-cicd",
+      "arcId": "11",
+      "courseLessonNumber": 90,
+      "title": "DocuFlow Milestone 9: Multi-Stage Dockerfile, Compose Stack, and CI/CD Pipeline",
+      "mainSubject": "Package DocuFlow in a non-root multi-stage Docker image, wire a production-like Docker Compose stack with healthchecks, and configure a GitHub Actions release-gate workflow.",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "docuflow-production-tests-hardening"
+      ],
+      "relatedLessons": [
+        "migrations-backups-rollbacks-incidents",
+        "docuflow-production-deployment"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-docker-compose-cicd.md",
+      "references": [
+        {
+          "title": "Docker Documentation",
+          "url": "https://docs.docker.com/"
+        },
+        {
+          "title": "GitHub Actions Documentation",
+          "url": "https://docs.github.com/en/actions"
+        }
+      ],
+      "reference": "https://docs.docker.com/",
+      "milestone": "Milestone 9 \u2014 Production Readiness"
+    },
+    {
+      "id": "docuflow-production-deployment",
+      "arcId": "11",
+      "courseLessonNumber": 91,
+      "title": "DocuFlow Milestone 10: Deploying DocuFlow to Production",
+      "mainSubject": "Deploy your complete DocuFlow application to a real Linux host or cloud platform with managed PostgreSQL, private S3 object storage, DNS, automatic HTTPS, secrets, and safe migrations.",
+      "estimatedMinutes": 100,
+      "prerequisites": [
+        "docuflow-docker-compose-cicd"
+      ],
+      "relatedLessons": [
+        "docuflow-production-tests-hardening",
+        "docuflow-backups-monitoring-drills"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-production-deployment.md",
+      "references": [
+        {
+          "title": "Docker & Production Guides",
+          "url": "https://docs.docker.com/"
+        },
+        {
+          "title": "PostgreSQL Server Administration",
+          "url": "https://www.postgresql.org/docs/current/admin.html"
+        }
+      ],
+      "reference": "https://docs.docker.com/",
+      "milestone": "Milestone 10 \u2014 Production Deployment"
+    },
+    {
+      "id": "docuflow-backups-monitoring-drills",
+      "arcId": "11",
+      "courseLessonNumber": 92,
+      "title": "DocuFlow Milestone 10: Backups, Restore Drills, Monitoring, and Rollbacks",
+      "mainSubject": "Automate encrypted PostgreSQL backups, prove recoverability with a clean-database restore drill, configure external uptime alerts and dashboards, and execute a controlled release rollback.",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "docuflow-production-deployment"
+      ],
+      "relatedLessons": [
+        "docuflow-docker-compose-cicd"
+      ],
+      "type": "practical",
+      "contentFile": "lessons/docuflow-backups-monitoring-drills.md",
+      "references": [
+        {
+          "title": "PostgreSQL Backup and Restore",
+          "url": "https://www.postgresql.org/docs/current/backup.html"
+        },
+        {
+          "title": "Google SRE Book",
+          "url": "https://sre.google/books/"
+        }
+      ],
+      "reference": "https://www.postgresql.org/docs/current/backup.html",
+      "milestone": "Milestone 10 \u2014 Production Deployment"
+    }
+  ]
+}

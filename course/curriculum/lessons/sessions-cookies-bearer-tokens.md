@@ -1,0 +1,336 @@
+## Prerequisites and Learning Objectives
+
+Before starting this lesson, make sure you have completed [Identity, Trust, Password Hashing, and Salts](/lesson/identity-passwords-hashing) and are comfortable with [HTTP, HTTPS, TLS, and the End-to-End Request Lifecycle](/lesson/http-https-tls) and [HTTP Methods, Status Codes, and Wire Semantics](/lesson/http-methods-status-codes).
+
+By the end of this lesson, you will be able to:
+
+- Explain how **stateful server-side sessions** bridge the gap between stateless HTTP requests and continuous authenticated user identity.
+- Generate high-entropy **opaque 256-bit random session tokens** and prove why storing only `SHA-256(token)` in PostgreSQL protects active sessions during a read-only database breach.
+- Prevent **session fixation**, enforce absolute and idle expirations, and perform **immediate revocation** on logout, password change, or suspected compromise.
+- Configure browser cookies safely using `HttpOnly`, `Secure`, `SameSite=Lax`/`Strict`, `Path=/`, and the `__Host-` cookie prefix.
+- Compare **cookie transport** against **`Authorization: Bearer` headers** and choose the right mechanism for browser SPAs, server-rendered web apps, mobile clients, and programmatic APIs.
+
+---
+
+## The Motivating Engineering Problem
+
+In [Identity, Trust, Password Hashing, and Salts](/lesson/identity-passwords-hashing), we verified a user's email and password using `scrypt` (`N=131072, r=8, p=1`), which intentionally takes ~140 ms and 128 MiB of RAM.
+
+Now the user wants to list documents, upload a PDF, search their workspace, and check document status—making 40 HTTP requests over the next ten minutes. HTTP is **stateless**: TCP connections close, load balancers route consecutive requests to different backend replicas, and every HTTP request arrives with zero built-in memory of previous requests.
+
+You cannot send the user's password on every request:
+1. Running `scrypt` on every API call would collapse your server at 10 requests per second.
+2. Keeping the user's plaintext password in browser memory or mobile storage for hours dramatically increases the blast radius of any client-side compromise.
+
+Instead, the server exchanges the slow, high-value primary credential (the password) once for a **temporary session credential** (a session token). Every subsequent request presents that session token, allowing the server to verify the caller's identity in less than 1 millisecond via a fast indexed lookup—while retaining the power to revoke that session instantaneously at any moment.
+
+---
+
+## Stateful Sessions: Architecture and Lifecycle
+
+A **stateful session** stores the authoritative session record on the server (in PostgreSQL or Redis) and gives the client only a random, meaningless identifier—an **opaque token**—that points to that server-side record.
+
+```mermaid
+sequenceDiagram
+    participant Client as "Client (Browser / CLI)"
+    participant API as "Auth & API Server"
+    participant DB as "PostgreSQL (sessions)"
+
+    Client->>API: "POST /api/v1/sessions { email, password }"
+    API->>API: "Verify password via scrypt + timingSafeEqual"
+    API->>API: "token = randomBytes(32).hex (256 bits)"
+    API->>API: "digest = SHA-256(token)"
+    API->>DB: "INSERT INTO sessions (token_digest, user_id, expires_at)"
+    DB-->>API: "OK"
+    API-->>Client: "201 Created { token } + Cache-Control: no-store"
+
+    Client->>API: "GET /api/v1/workspaces/ws_1/documents + Authorization: Bearer token"
+    API->>API: "digest = SHA-256(token)"
+    API->>DB: "SELECT user_id FROM sessions WHERE token_digest = $1 AND expires_at > now()"
+    DB-->>API: "user_id"
+    API-->>Client: "200 OK [documents]"
+
+    Client->>API: "DELETE /api/v1/sessions + Authorization: Bearer token"
+    API->>DB: "DELETE FROM sessions WHERE token_digest = $1"
+    DB-->>API: "OK (immediately revoked)"
+    API-->>Client: "204 No Content"
+```
+
+### Why Opaque 256-Bit Random Tokens?
+
+A session token must be **unpredictable** (unforgeable). Never use auto-incrementing integers (`session_id = 1042`), timestamps, or `Math.random()`. `Math.random()` uses a non-cryptographic pseudorandom generator (xorshift128+ in V8) whose internal state can be recovered from a few observed outputs.
+
+Always use the OS cryptographic random number generator (`crypto.randomBytes`):
+
+```js
+import { randomBytes } from 'node:crypto';
+const token = randomBytes(32).toString('hex'); // 256 bits = 64 lowercase hex chars
+```
+
+With 256 bits of cryptographic entropy, there are $2^{256} \approx 1.15 \times 10^{77}$ possible tokens. Even if a billion active sessions exist simultaneously, an attacker's probability of guessing a valid token is roughly $10^{-68}$—effectively zero over the lifetime of the universe.
+
+---
+
+## Why Store Only `SHA-256(token)` in the Database?
+
+Here is a security detail that separates hobby backends from production-grade systems: **never store the raw session token in PostgreSQL or Redis.** Store only its SHA-256 digest (`sessions.token_digest`).
+
+Wait—in [Identity, Trust, Password Hashing, and Salts](/lesson/identity-passwords-hashing), we explicitly warned *against* using SHA-256 for passwords. Why is SHA-256 suddenly completely safe for session tokens?
+
+**Entropy.**
+- A human password has low entropy (~30–50 bits), so an attacker can guess it against a fast SHA-256 hash.
+- A `randomBytes(32)` session token has **256 bits of uniform random entropy**. Reversing `SHA-256(token)` requires testing on average $2^{255}$ values—physically impossible even with every computer on Earth running for billions of years.
+- Because the token is verified on *every single HTTP request*, `scrypt` (140 ms) would destroy API latency, whereas SHA-256 takes less than **0.005 milliseconds** (5 microseconds) and needs no salt because every 256-bit random token is globally unique by construction.
+
+Now compare the blast radius of a read-only database leak (for example, a stolen snapshot, exposed backup, or `SELECT`-only SQL injection):
+
+| Storage Design | What Attacker Steals from `sessions` Table | Can Attacker Hijack Active Admin Sessions? |
+| :--- | :--- | :--- |
+| Raw `token` column | Plaintext bearer tokens (`a8f3...91c0`) | **YES — instantly.** Attacker copies the string into `Authorization: Bearer` and becomes any logged-in admin. |
+| Hashed `token_digest` (`SHA-256(token)`) | Irreversible 64-char SHA-256 digests | **NO.** Knowing `SHA-256(token)` does not yield `token`, and sending the digest as the Bearer token computes `SHA-256(SHA-256(token))`, which matches nothing in the table. |
+
+Storing token digests costs one line of code and completely neutralizes session hijacking from read-only database leaks and accidental database log exports.
+
+---
+
+## Session Fixation, Rotation, Expiration, and Revocation
+
+### Session Fixation
+In older web frameworks that assigned a session ID to anonymous visitors *before* login, an attacker could plant a known session ID in a victim's browser (via a URL parameter or a compromised subdomain cookie), wait for the victim to log in, and then reuse that same session ID as an authenticated user.
+
+**Defense:** Always generate a brand-new 256-bit random session token upon authentication (and upon privilege elevation such as entering an admin mode or completing MFA), and never accept a client-supplied session ID from query strings.
+
+### Expiration Policies: Absolute vs. Idle Timeouts
+A session that lives forever is a permanent liability if a laptop is stolen or a token leaks from a browser extension. Production systems combine two timeouts:
+
+1. **Absolute Lifetime (Hard Cap):** Every session has a fixed `expires_at` (for example, 1 hour for high-security APIs like DocuFlow, or 7–30 days for consumer apps). Once `now() >= expires_at`, the session is dead even if the user was active one second ago.
+2. **Idle (Sliding) Timeout (Optional):** Track `last_seen_at` (updated at most once every few minutes to avoid turning every `GET` request into a PostgreSQL write). If `now() - last_seen_at > 30 minutes`, reject the session.
+
+Always filter expired rows directly in your lookup SQL query:
+
+```sql
+SELECT s.user_id
+FROM sessions s
+WHERE s.token_digest = $1
+  AND s.expires_at > now();
+```
+
+Never rely solely on a periodic cleanup cron job to enforce expiry—if the cleanup job lags by 10 minutes, expired tokens would remain valid unless the lookup query itself asserts `expires_at > now()`. Run a periodic `DELETE FROM sessions WHERE expires_at <= now()` purely to reclaim disk space.
+
+### Immediate Revocation
+The greatest operational strength of stateful sessions is **instant, deterministic revocation**:
+- **Single-device logout:** `DELETE FROM sessions WHERE token_digest = $1` invalidates the current token immediately. The very next request with that token fails with `401 Unauthorized`.
+- **Global logout / Password reset / Account compromise:** `DELETE FROM sessions WHERE user_id = $1` kicks every device out of the account within milliseconds.
+- **Role downgrade or removal:** Because authorization checks live `memberships` (as we will build in [DocuFlow Milestone 4: Workspace RBAC, Tenant Isolation, and Security Tests](/lesson/docuflow-rbac-tenant-isolation)), removing a user from a workspace revokes their access immediately without waiting for any token to expire.
+
+---
+
+## Transport Mechanism 1: Browser Cookies
+
+When your client is a web browser, the HTTP `Set-Cookie` and `Cookie` headers provide built-in storage and automatic attachment on matching requests. However, a bare `Set-Cookie: sid=abc123` is dangerously insecure. Every production session cookie must be hardened with explicit attributes:
+
+```http
+Set-Cookie: __Host-sid=4f9c...8a12; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600
+```
+
+Let's dissect every single attribute:
+
+| Attribute | Security Purpose | What Breaks If Omitted |
+| :--- | :--- | :--- |
+| **`HttpOnly`** | Blocks JavaScript (`document.cookie`) from reading or modifying the cookie. | Any Cross-Site Scripting (XSS) bug in your frontend or a third-party analytics script can steal the session token and exfiltrate it to an attacker server. |
+| **`Secure`** | Instructs the browser to send the cookie **only over HTTPS** (and `localhost` in modern browsers for local dev). | On public Wi-Fi or an accidental plain HTTP redirect, the browser sends the session cookie in plaintext where a network attacker can sniff it. |
+| **`SameSite=Lax`** | Blocks sending the cookie on cross-site subrequests (such as hidden `<form method="POST">` submissions or `fetch()` calls from `evil.com`), while still allowing top-level GET navigations (clicking a link to your app). | Cross-Site Request Forgery (CSRF) attacks become trivial—an evil page can silently submit state-changing requests using the victim's cookies. |
+| **`SameSite=Strict`** | Never sends the cookie on *any* cross-site navigation, even clicking a link in an email or Slack. | Strongest CSRF protection, but slightly worse UX (users clicking an external link to a document appear logged out on the first load). |
+| **`Path=/`** | Restricts the cookie to paths starting with `/`. | Without explicit `Path=/`, browsers default to the directory of the login endpoint (e.g., `/api/v1`), causing confusing missing-cookie bugs. |
+| **Omit `Domain`** | Makes the cookie **host-only** (bound strictly to `app.example.com`, NOT `*.example.com`). | Setting `Domain=example.com` exposes your session cookie to every sibling subdomain (`blog.example.com`, `staging.example.com`), expanding the attack surface. |
+| **`__Host-` Prefix** | Browser-enforced invariant: cookies named `__Host-*` are **rejected** unless `Secure` is set, `Path=/` is set, and `Domain` is omitted. | Prevents a compromised subdomain from planting a forged cookie that overrides your main app's session cookie (cookie tossing). |
+
+---
+
+## Transport Mechanism 2: `Authorization: Bearer` Headers
+
+Non-browser clients—CLIs, mobile apps, backend-to-backend integrations, automated test suites, and API consumers—do not have a browser cookie jar. Even browser Single-Page Applications (SPAs) communicating with a separate API domain often use explicit headers.
+
+With Bearer transport, the client explicitly attaches the token on every request:
+
+```http
+GET /api/v1/workspaces/ws_acme/documents HTTP/1.1
+Host: api.docuflow.example
+Authorization: Bearer 9e2c18a4f0b7...64_hex_chars...3d11
+```
+
+### Strict Parsing Rules on the Server
+Never parse the `Authorization` header loosely (e.g., `header.split(' ')[1]` without validation). Enforce an exact format check:
+
+```ts
+const match = /^Bearer ([a-f0-9]{64})$/.exec(authHeader ?? '');
+if (!match) {
+  throw new UnauthorizedException('Missing or malformed Bearer token');
+}
+const rawToken = match[1];
+```
+
+Why does strict regex validation matter?
+1. It rejects extra whitespace, trailing garbage, wrong schemes (`Basic ...`), and oversized headers *before* hashing or hitting PostgreSQL.
+2. Never accept session tokens in URL query parameters (`?token=...`). URLs are recorded verbatim in reverse proxy access logs, browser history, `Referer` headers, and crash reports.
+
+### Comparing Cookies vs. `Authorization: Bearer`
+
+| Dimension | `HttpOnly` Cookie (`__Host-sid`) | `Authorization: Bearer` Header |
+| :--- | :--- | :--- |
+| **Primary Clients** | Web browsers (same-site web apps & BFF architectures) | Mobile apps, CLIs, SDKs, API integrations, SPAs |
+| **XSS Token Exfiltration** | Resistant to direct token theft (`document.cookie` cannot read it), though XSS can still make authenticated requests while active | Vulnerable if token is stored in `localStorage` or `sessionStorage` (readable by any JS on the origin) |
+| **CSRF Exposure** | **Automatically attached** by the browser -> requires `SameSite=Lax/Strict` + CSRF protection (see [CORS, CSRF, XSS, SQL Injection, and OWASP Defenses](/lesson/web-security-cors-csrf-xss-injection)) | **Immune to CSRF** because browsers never attach `Authorization` headers automatically on cross-site requests |
+| **Caching & Proxies** | Set `Cache-Control: no-store` on auth responses | Set `Cache-Control: no-store` on `/sessions` responses so CDNs/browsers never cache issued tokens |
+| **Logout Mechanics** | Server deletes DB row **and** sends `Set-Cookie: __Host-sid=; Max-Age=0` | Server deletes DB row; client discards token from memory/keychain |
+
+For DocuFlow's REST API, we use **opaque 256-bit Bearer tokens** stored as SHA-256 digests in PostgreSQL because DocuFlow serves CLI scripts, automated intake clients, webhooks, and browser UIs cleanly without CSRF complexity—and every token is strictly revocable on the server.
+
+---
+
+## Executable Local Experiment: Opaque Digest-Backed Session Store & Cookie Header Builder
+
+Let's build a runnable Node.js 24 script that demonstrates digest-only session storage, read-only DB leak immunity, expiry checks, immediate revocation, and strict `Set-Cookie` attribute generation.
+
+**Filename:** `sessions-lab.mjs`
+**Dependencies:** Node.js 24 built-ins only (`node:crypto`, `node:assert/strict`)
+
+```js
+import { randomBytes, createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+function hashToken(rawToken) {
+  return createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
+
+class InMemorySessionStore {
+  constructor() {
+    // Simulates PostgreSQL table: sessions(token_digest PRIMARY KEY, user_id, expires_at)
+    this.rows = new Map();
+  }
+
+  createSession(userId, ttlMs = 3600_000, nowMs = Date.now()) {
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenDigest = hashToken(rawToken);
+    const expiresAt = nowMs + ttlMs;
+    this.rows.set(tokenDigest, { tokenDigest, userId, expiresAt });
+    return { rawToken, expiresAt };
+  }
+
+  authenticateBearer(authHeader, nowMs = Date.now()) {
+    const match = /^Bearer ([a-f0-9]{64})$/.exec(authHeader ?? '');
+    if (!match) return null;
+
+    const tokenDigest = hashToken(match[1]);
+    const row = this.rows.get(tokenDigest);
+    if (!row || row.expiresAt <= nowMs) {
+      return null;
+    }
+    return { userId: row.userId, expiresAt: row.expiresAt };
+  }
+
+  revoke(rawToken) {
+    return this.rows.delete(hashToken(rawToken));
+  }
+
+  dumpDatabaseTable() {
+    return [...this.rows.values()];
+  }
+}
+
+function buildHardenedSessionCookie(rawToken, maxAgeSeconds) {
+  return [
+    `__Host-sid=${rawToken}`,
+    'Path=/',
+    'HttpOnly',
+    'Secure',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`,
+  ].join('; ');
+}
+
+const store = new InMemorySessionStore();
+const t0 = Date.now();
+
+// 1. Issue a session
+const { rawToken } = store.createSession('user_alice', 60_000, t0);
+console.log('Issued raw token (prefix):', rawToken.slice(0, 12) + '...');
+
+// 2. Verify valid request
+const principal = store.authenticateBearer(`Bearer ${rawToken}`, t0 + 10_000);
+assert.equal(principal?.userId, 'user_alice');
+console.log('Valid Bearer token resolved principal:', principal.userId);
+
+// 3. Simulate a read-only database dump — attacker steals token_digest
+const leakedRows = store.dumpDatabaseTable();
+console.log('Leaked DB row digest (prefix):', leakedRows[0].tokenDigest.slice(0, 12) + '...');
+assert.notEqual(leakedRows[0].tokenDigest, rawToken);
+
+// Attacker tries sending the leaked digest as a Bearer token
+const hijackAttempt = store.authenticateBearer(`Bearer ${leakedRows[0].tokenDigest}`, t0 + 10_000);
+assert.equal(hijackAttempt, null);
+console.log('Attacker replay of leaked DB digest rejected:', hijackAttempt === null);
+
+// 4. Verify expiration enforcement at read time
+const afterExpiry = store.authenticateBearer(`Bearer ${rawToken}`, t0 + 60_001);
+assert.equal(afterExpiry, null);
+console.log('Expired session rejected without waiting for cleanup job:', afterExpiry === null);
+
+// 5. Verify immediate revocation on logout
+const deleted = store.revoke(rawToken);
+assert.equal(deleted, true);
+const afterLogout = store.authenticateBearer(`Bearer ${rawToken}`, t0 + 15_000);
+assert.equal(afterLogout, null);
+console.log('Revoked session immediately rejected:', afterLogout === null);
+
+// 6. Inspect hardened Set-Cookie header
+const cookieHeader = buildHardenedSessionCookie(rawToken, 3600);
+console.log('Hardened Set-Cookie header:\n ', cookieHeader);
+```
+
+**Command:**
+
+```bash
+node sessions-lab.mjs
+```
+
+**Expected Output:**
+
+```text
+Issued raw token (prefix): 7c4a91f0b23e...
+Valid Bearer token resolved principal: user_alice
+Leaked DB row digest (prefix): 31e8c4d90a5b...
+Attacker replay of leaked DB digest rejected: true
+Expired session rejected without waiting for cleanup job: true
+Revoked session immediately rejected: true
+Hardened Set-Cookie header:
+  __Host-sid=7c4a91f0b23e...; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=3600
+```
+
+---
+
+## Common Mistakes and Production Failure Scenarios
+
+1. **Storing sessions in Node.js process RAM (`new Map()`).** Works on your laptop, then breaks completely when you restart the server (every user is logged out) or scale horizontally to 2+ backend containers behind a load balancer (a user who logged into Replica A gets `401` when routed to Replica B). Always persist sessions in a shared store such as PostgreSQL or Redis.
+2. **Missing `Cache-Control: no-store` on login responses.** Reverse proxies, corporate HTTP caches, or browser disk caches may cache responses containing freshly issued session tokens unless `Cache-Control: no-store` is explicitly set on `POST /api/v1/sessions`.
+3. **Logging the `Authorization` or `Cookie` HTTP headers.** Access logs and error trackers that serialize `req.headers` expose live bearer tokens to anyone who reads logs. Explicitly strip `authorization`, `cookie`, and `set-cookie` from all loggers.
+4. **Accepting `DELETE /sessions` without clearing client state or returning `204`.** Logout should be idempotent: even if the token is already expired or deleted, `DELETE /api/v1/sessions` safely deletes by digest and returns `204 No Content`.
+5. **Forgetting to revoke sessions on password change.** When a user resets a compromised password, leaving existing rows in `sessions` allows the attacker to stay logged in until those sessions expire. Always invalidate all other sessions for that `user_id` inside the same database transaction that updates `password_hash`.
+
+---
+
+## Exercises and Knowledge Checks
+
+1. **Digest collision math:** Why does `sessions.token_digest` not require a per-token salt when `rawToken` is generated with `crypto.randomBytes(32)`? What would break if a developer accidentally used `randomBytes(2)` (16 bits) instead?
+2. **Cookie debugging:** Suppose a developer sets `Set-Cookie: __Host-sid=abc; Domain=docuflow.example; Path=/; HttpOnly; Secure; SameSite=Lax`. Will a modern browser accept or silently drop this cookie? Why? *(Expected answer: Silently dropped, because `__Host-` forbids the `Domain` attribute.)*
+3. **Session rotation extension:** Extend `sessions-lab.mjs` with a `revokeAllForUser(userId)` method and a `rotateSession(oldRawToken)` method that atomically deletes the old digest and issues a new 256-bit token. Verify with `assert` that the old token immediately fails after rotation.
+4. **SQL index design:** Given the query `SELECT user_id FROM sessions WHERE token_digest = $1 AND expires_at > now()`, which index makes lookups $O(\log N)$, and why might you also add an index on `(user_id)` and `(expires_at)`?
+
+---
+
+## References and Further Reading
+
+- [The Copenhagen Book — Sessions](https://thecopenhagenbook.com/sessions)
+- [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+- [MDN: Using HTTP Cookies](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies)
+- [RFC 6750: The OAuth 2.0 Authorization Framework: Bearer Token Usage](https://datatracker.ietf.org/doc/html/rfc6750)
