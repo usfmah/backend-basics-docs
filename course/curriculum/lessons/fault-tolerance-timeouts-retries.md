@@ -163,6 +163,258 @@ Let's prove these mechanics experimentally using only Node.js 24 built-ins. You 
 
 Save the following script as `retry-storm-lab.mjs` in a scratch folder (requires **Node.js 24 built-ins only**, zero external packages):
 
+**Build `fault-tolerance-timeouts-retries-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · retry-storm-lab.mjs.** Add this immediately after the preceding part in `fault-tolerance-timeouts-retries-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-fault-tolerance-timeouts-retries-0166
+// retry-storm-lab.mjs
+// Run with: node retry-storm-lab.mjs
+import { setTimeout as delay } from 'node:timers/promises';
+
+class SimulatedDependency {
+  constructor(capacity) {
+    this.capacity = capacity;
+    this.inFlight = 0;
+    this.peakInFlight = 0;
+    this.totalCalls = 0;
+    this.rejectedCalls = 0;
+    this.overloadedUntil = 0;
+  }
+
+  triggerBrownout(durationMs) {
+    this.overloadedUntil = performance.now() + durationMs;
+  }
+
+  async handleRequest(signal) {
+    this.totalCalls++;
+    this.inFlight++;
+    this.peakInFlight = Math.max(this.peakInFlight, this.inFlight);
+
+    try {
+      const now = performance.now();
+      const inBrownout = now < this.overloadedUntil;
+
+```
+
+**Check this part.** Run with: node retry-storm-lab.mjs import { setTimeout as delay } from 'node:timers/promises'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-fault-tolerance-timeouts-retries-0166-practice-1" type="testing-challenge" title="Verify the failure boundary in fault-tolerance-timeouts-retries-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `fault-tolerance-timeouts-retries-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · Queueing penalty when callers exceed dependency capacity.** Add this immediately after the preceding part in `fault-tolerance-timeouts-retries-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-fault-tolerance-timeouts-retries-0166
+      // Queueing penalty when callers exceed dependency capacity
+      const overloadPenalty =
+        this.inFlight > this.capacity ? (this.inFlight - this.capacity) * 25 : 0;
+      const serviceTimeMs = (inBrownout ? 220 : 20) + overloadPenalty;
+
+      await delay(serviceTimeMs, undefined, { signal });
+
+      if (inBrownout || this.inFlight > this.capacity * 1.5) {
+        this.rejectedCalls++;
+        const err = new Error('503 Service Unavailable');
+        err.retryable = true;
+        throw err;
+      }
+
+      return { ok: true, serviceTimeMs };
+    } finally {
+      this.inFlight--;
+    }
+  }
+}
+
+class RetryBudget {
+  constructor({ maxTokens = 10, refillPerRequest = 0.15 } = {}) {
+    this.maxTokens = maxTokens;
+    this.tokens = maxTokens;
+    this.refillPerRequest = refillPerRequest;
+  }
+
+```
+
+**Check this part.** Queueing penalty when callers exceed dependency capacity this.inFlight > this.capacity ? (this.inFlight - this.capacity) * 25 : 0; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · recordRequest() {.** Add this immediately after the preceding part in `fault-tolerance-timeouts-retries-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-fault-tolerance-timeouts-retries-0166
+  recordRequest() {
+    this.tokens = Math.min(this.maxTokens, this.tokens + this.refillPerRequest);
+  }
+
+  tryConsumeRetry() {
+    if (this.tokens >= 1) {
+      this.tokens -= 1;
+      return true;
+    }
+    return false;
+  }
+}
+
+async function runClientNaive(dep, maxRetries = 3) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await dep.handleRequest(AbortSignal.timeout(120));
+    } catch (err) {
+      if (attempt === maxRetries) throw err;
+      // Fixed delay with ZERO jitter — causes synchronized retry spikes
+      await delay(80);
+    }
+  }
+}
+
+async function runClientResilient(dep, budget, { maxRetries = 3, deadlineMs = 450 } = {}) {
+  const deadline = performance.now() + deadlineMs;
+  budget.recordRequest();
+
+```
+
+**Check this part.** this.tokens = Math.min(this.maxTokens, this.tokens + this.refillPerRequest); async function runClientNaive(dep, maxRetries = 3) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · for (let attempt = 0; attempt <= maxRetries; attempt++) {.** Add this immediately after the preceding part in `fault-tolerance-timeouts-retries-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-fault-tolerance-timeouts-retries-0166
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 15) {
+      throw new Error('DeadlineExceeded');
+    }
+
+    const attemptTimeout = Math.min(120, Math.floor(remaining));
+    try {
+      return await dep.handleRequest(AbortSignal.timeout(attemptTimeout));
+    } catch (err) {
+      const isRetryable =
+        err?.retryable === true ||
+        err?.name === 'TimeoutError' ||
+        err?.cause?.name === 'TimeoutError';
+      if (!isRetryable || attempt === maxRetries) throw err;
+      if (!budget.tryConsumeRetry()) {
+        throw new Error('RetryBudgetExhausted');
+      }
+
+      // Exponential backoff with full jitter, clamped to remaining deadline
+      const cap = Math.min(250, 40 * 2 ** attempt);
+      const jitteredSleep = Math.floor(Math.random() * cap);
+      const timeLeft = deadline - performance.now();
+      if (jitteredSleep >= timeLeft) throw new Error('DeadlineExceeded');
+      await delay(jitteredSleep);
+    }
+  }
+}
+
+```
+
+**Check this part.** for (let attempt = 0; attempt <= maxRetries; attempt++) { const remaining = deadline - performance.now(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-fault-tolerance-timeouts-retries-0166-practice-2" type="testing-challenge" title="Verify the failure boundary in fault-tolerance-timeouts-retries-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `fault-tolerance-timeouts-retries-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · async function simulateScenario(name, runner) {.** Add this immediately after the preceding part in `fault-tolerance-timeouts-retries-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-fault-tolerance-timeouts-retries-0166
+async function simulateScenario(name, runner) {
+  const dep = new SimulatedDependency(8);
+  dep.triggerBrownout(180);
+
+  let succeeded = 0;
+  let failed = 0;
+  const start = performance.now();
+
+  // Launch 60 client requests in 3 staggered waves
+  const tasks = [];
+  for (let wave = 0; wave < 3; wave++) {
+    for (let i = 0; i < 20; i++) {
+      tasks.push(
+        runner(dep)
+          .then(() => {
+            succeeded++;
+          })
+          .catch(() => {
+            failed++;
+          }),
+      );
+    }
+    await delay(90);
+  }
+
+  await Promise.all(tasks);
+  const elapsedMs = Math.round(performance.now() - start);
+
+```
+
+**Check this part.** async function simulateScenario(name, runner) { const dep = new SimulatedDependency(8); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · console.log(`\n=== ${name} ===`);.** Add this immediately after the preceding part in `fault-tolerance-timeouts-retries-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-fault-tolerance-timeouts-retries-0166
+  console.log(`\n=== ${name} ===`);
+  console.log(`Elapsed:        ${elapsedMs} ms`);
+  console.log(`Succeeded:      ${succeeded} / 60`);
+  console.log(`Failed:         ${failed} / 60`);
+  console.log(`Total DB calls: ${dep.totalCalls} (amplification: ${(dep.totalCalls / 60).toFixed(2)}x)`);
+  console.log(`Peak in-flight: ${dep.peakInFlight} (capacity: ${dep.capacity})`);
+}
+
+await simulateScenario('Naive Fixed Retries (No Jitter, No Budget)', (dep) =>
+  runClientNaive(dep, 3),
+);
+
+const budget = new RetryBudget({ maxTokens: 8, refillPerRequest: 0.15 });
+await simulateScenario('Resilient (Deadline + Full Jitter + 15% Retry Budget)', (dep) =>
+  runClientResilient(dep, budget),
+);
+```
+
+**Check this part.** console.log(`\n=== ${name} ===`); console.log(`Elapsed:        ${elapsedMs} ms`); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-fault-tolerance-timeouts-retries-0166" file="fault-tolerance-timeouts-retries-lab.mjs" title="Complete fault-tolerance-timeouts-retries-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // retry-storm-lab.mjs
 // Run with: node retry-storm-lab.mjs
@@ -322,7 +574,7 @@ await simulateScenario('Resilient (Deadline + Full Jitter + 15% Retry Budget)', 
   runClientResilient(dep, budget),
 );
 ```
-
+::::
 Run the experiment:
 
 ```bash

@@ -124,7 +124,11 @@ Now create `src/common/filters/http-exception.filter.ts`. It handles three categ
 2. NestJS `HttpException` instances (including `ValidationPipe`'s `BadRequestException` carrying an array of validation messages).
 3. Any unexpected error (logged server-side; sanitized `500 Internal Server Error` sent to the caller without stack traces).
 
-```ts
+**Assembly guide for `src/common/filters/http-exception.filter.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Define the public error shape next to the Nest filter.**
+
+```ts part=build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts
 // src/common/filters/http-exception.filter.ts
 import {
   ArgumentsHost,
@@ -145,7 +149,13 @@ interface ProblemDetails {
   code: string;
   errors?: string[];
 }
+```
 
+Keep domain error codes separate from numeric HTTP status. Check which fields can be absent on a framework validation failure.
+
+**2 · Map known domain failures to stable problem types.**
+
+```ts part=build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts
 const DOMAIN_ERROR_MAP: Record<string, { status: number; title: string; slug: string }> = {
   DOCUMENT_NOT_FOUND: {
     status: HttpStatus.NOT_FOUND,
@@ -163,7 +173,13 @@ const DOMAIN_ERROR_MAP: Record<string, { status: number; title: string; slug: st
     slug: 'idempotency-conflict',
   },
 };
+```
 
+Two messages about different documents can share a type. Match the duplicate-title row to 409. A typo in the code key would select the fallback instead.
+
+**3 · Supply readable titles for framework statuses.**
+
+```ts part=build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts
 function statusTitle(status: number): string {
   switch (status) {
     case 400:
@@ -188,7 +204,13 @@ function statusTitle(status: number): string {
       return status >= 500 ? 'Internal Server Error' : 'HTTP Error';
   }
 }
+```
 
+A status is a transport category, while detail describes this occurrence. Trace a 400 and an unmapped 5xx through the switch.
+
+**4 · Open the catch-all filter at the HTTP boundary.**
+
+```ts part=build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts
 @Catch()
 export class GlobalHttpExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
@@ -198,7 +220,13 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
     const instance = request.originalUrl || request.url;
 
     let problem: ProblemDetails;
+```
 
+Nest provides the adapter request and response through ArgumentsHost. Limit this filter to HTTP contexts. Inspect instance before including URLs with sensitive query parameters.
+
+**5 · Translate recognized domain exceptions before consulting Nest’s HTTP error representation.**
+
+```ts part=build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts
     if (exception instanceof DomainError) {
       const mapping = DOMAIN_ERROR_MAP[exception.code];
       if (mapping) {
@@ -223,7 +251,164 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
     } else if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const rawResponse = exception.getResponse();
+```
 
+The explicit mapping chooses both status and slug. Trace an unknown domain subclass through the generic branch. Only expose messages deliberately written for callers.
+
+**6 · Normalize string and object responses into one public envelope.**
+
+```ts part=build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts
+      let detail = exception.message;
+      let errors: string[] | undefined;
+
+      if (typeof rawResponse === 'string') {
+        detail = rawResponse;
+      } else if (rawResponse && typeof rawResponse === 'object') {
+        const body = rawResponse as { message?: string | string[] };
+        if (Array.isArray(body.message)) {
+          errors = body.message;
+          detail = 'Request validation failed';
+        } else if (typeof body.message === 'string') {
+          detail = body.message;
+        }
+      }
+
+      problem = {
+        type: `https://docuflow.local/problems/http-${status}`,
+        title: statusTitle(status),
+        status,
+        detail,
+        instance,
+        code: errors ? 'VALIDATION_ERROR' : `HTTP_${status}`,
+        ...(errors ? { errors } : {}),
+      };
+    } else {
+```
+
+Validation can supply several field messages. Preserve them together instead of losing all but one. Submit two unknown fields and inspect the resulting errors array.
+
+**7 · Sanitize unexpected failures and commit one problem response.**
+
+```ts part=build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts
+      // Log full error internally for operators; never leak internals on the wire.
+      console.error('[GlobalHttpExceptionFilter] Unhandled exception:', exception);
+      problem = {
+        type: 'https://docuflow.local/problems/internal-error',
+        title: 'Internal Server Error',
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+        detail: 'An unexpected internal error occurred',
+        instance,
+        code: 'INTERNAL_ERROR',
+      };
+    }
+
+    response
+      .status(problem.status)
+      .setHeader('Content-Type', 'application/problem+json; charset=utf-8')
+      .setHeader('X-Content-Type-Options', 'nosniff')
+      .json(problem);
+  }
+}
+```
+
+An unrecognized exception belongs in internal diagnostics with secrets redacted. Check for the problem media type and ensure a simulated unexpected error exposes no stack to the client.
+
+::::complete-implementation{id="build-docuflow-documents-crud-src-common-filters-http-exception-filter-ts" file="src/common/filters/http-exception.filter.ts" title="http-exception.filter.ts" assembled="true"}
+```ts
+// src/common/filters/http-exception.filter.ts
+import {
+  ArgumentsHost,
+  Catch,
+  ExceptionFilter,
+  HttpException,
+  HttpStatus,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { DomainError } from '../errors/domain-errors.js';
+
+interface ProblemDetails {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  instance: string;
+  code: string;
+  errors?: string[];
+}
+const DOMAIN_ERROR_MAP: Record<string, { status: number; title: string; slug: string }> = {
+  DOCUMENT_NOT_FOUND: {
+    status: HttpStatus.NOT_FOUND,
+    title: 'Not Found',
+    slug: 'document-not-found',
+  },
+  DUPLICATE_DOCUMENT_TITLE: {
+    status: HttpStatus.CONFLICT,
+    title: 'Conflict',
+    slug: 'duplicate-document-title',
+  },
+  IDEMPOTENCY_CONFLICT: {
+    status: HttpStatus.CONFLICT,
+    title: 'Conflict',
+    slug: 'idempotency-conflict',
+  },
+};
+function statusTitle(status: number): string {
+  switch (status) {
+    case 400:
+      return 'Bad Request';
+    case 401:
+      return 'Unauthorized';
+    case 403:
+      return 'Forbidden';
+    case 404:
+      return 'Not Found';
+    case 405:
+      return 'Method Not Allowed';
+    case 409:
+      return 'Conflict';
+    case 412:
+      return 'Precondition Failed';
+    case 415:
+      return 'Unsupported Media Type';
+    case 429:
+      return 'Too Many Requests';
+    default:
+      return status >= 500 ? 'Internal Server Error' : 'HTTP Error';
+  }
+}
+@Catch()
+export class GlobalHttpExceptionFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const ctx = host.switchToHttp();
+    const request = ctx.getRequest<Request>();
+    const response = ctx.getResponse<Response>();
+    const instance = request.originalUrl || request.url;
+
+    let problem: ProblemDetails;
+    if (exception instanceof DomainError) {
+      const mapping = DOMAIN_ERROR_MAP[exception.code];
+      if (mapping) {
+        problem = {
+          type: `https://docuflow.local/problems/${mapping.slug}`,
+          title: mapping.title,
+          status: mapping.status,
+          detail: exception.message,
+          instance,
+          code: exception.code,
+        };
+      } else {
+        problem = {
+          type: 'https://docuflow.local/problems/domain-error',
+          title: 'Bad Request',
+          status: HttpStatus.BAD_REQUEST,
+          detail: exception.message,
+          instance,
+          code: exception.code,
+        };
+      }
+    } else if (exception instanceof HttpException) {
+      const status = exception.getStatus();
+      const rawResponse = exception.getResponse();
       let detail = exception.message;
       let errors: string[] | undefined;
 
@@ -269,12 +454,13 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
   }
 }
 ```
+::::
 
 ---
 
 ## Step 3: Extract a Shared `configureApp()` Setup Helper
 
-To guarantee that both production (`src/main.ts`) and integration tests (`test/*.e2e.test.ts`) execute the exact same global pipes, filters, and Express settings, create `src/app.setup.ts`:
+To guarantee that both production (`src/main.ts`) and integration tests (`test/*.e2e.test.ts`) execute the exact same global pipes, filters, and Express settings, replace `src/app.setup.ts` while retaining the timeouts, shutdown hooks and disabled fingerprint:
 
 ```ts
 // src/app.setup.ts
@@ -286,6 +472,11 @@ export function configureApp(app: INestApplication): void {
   // Disable Express's default weak ETag generator so our explicit strong SHA-256 ETags
   // are never shadowed or rewritten.
   const expressApp = app.getHttpAdapter().getInstance() as Express;
+  expressApp.disable('x-powered-by');
+  app.enableShutdownHooks();
+  const server = app.getHttpServer();
+  server.requestTimeout = 15_000;
+  server.headersTimeout = 10_000;
   expressApp.set('etag', false);
 
   app.useGlobalPipes(
@@ -330,7 +521,11 @@ await bootstrap();
 
 Create `src/documents/document.types.ts`:
 
-```ts
+**Assembly guide for `src/documents/document.types.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Pair runtime lists with compile-time unions and describe a stored document.**
+
+```ts part=build-docuflow-documents-crud-src-documents-document-types-ts
 // src/documents/document.types.ts
 export const DOCUMENT_STATUSES = [
   'PENDING_UPLOAD',
@@ -355,7 +550,13 @@ export interface DocumentRecord {
   createdAt: string;
   updatedAt: string;
 }
+```
 
+A union cannot validate incoming JSON after compilation. Keep the lists available for DTO decorators. Compare each stored field against the public projection next.
+
+**2 · Separate response, creation and pagination contracts.**
+
+```ts part=build-docuflow-documents-crud-src-documents-document-types-ts
 export interface DocumentResponseDto {
   id: string;
   workspaceId: string;
@@ -382,6 +583,62 @@ export interface ListDocumentsResult {
   total: number;
 }
 ```
+
+Compare the inputs with the stored record. A caller should never supply generated identity or lifecycle state. Verify that total counts matches before slicing.
+
+::::complete-implementation{id="build-docuflow-documents-crud-src-documents-document-types-ts" file="src/documents/document.types.ts" title="document.types.ts" assembled="true"}
+```ts
+// src/documents/document.types.ts
+export const DOCUMENT_STATUSES = [
+  'PENDING_UPLOAD',
+  'QUEUED',
+  'PROCESSING',
+  'INDEXED',
+  'FAILED',
+] as const;
+
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+
+export const DOCUMENT_MIME_TYPES = ['application/pdf', 'text/plain'] as const;
+
+export type DocumentMimeType = (typeof DOCUMENT_MIME_TYPES)[number];
+
+export interface DocumentRecord {
+  id: string;
+  workspaceId: string;
+  title: string;
+  mimeType: DocumentMimeType;
+  status: DocumentStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface DocumentResponseDto {
+  id: string;
+  workspaceId: string;
+  title: string;
+  mimeType: DocumentMimeType;
+  status: DocumentStatus;
+  updatedAt: string;
+}
+
+export interface CreateDocumentRecordInput {
+  workspaceId: string;
+  title: string;
+  mimeType: DocumentMimeType;
+}
+
+export interface ListDocumentsOptions {
+  status?: DocumentStatus;
+  limit: number;
+  offset: number;
+}
+
+export interface ListDocumentsResult {
+  items: DocumentRecord[];
+  total: number;
+}
+```
+::::
 
 Now create the two strict input DTO classes in `src/documents/dto/`. Notice how `@Transform` trims strings *before* `@IsNotEmpty()` and `@MaxLength(160)` execute, and how neither DTO declares `workspaceId`, `status`, `id`, or `updatedAt`—so `forbidNonWhitelisted: true` immediately rejects any mass-assignment attempt with `400 Bad Request`.
 
@@ -460,6 +717,175 @@ Create `src/documents/in-memory-documents.repository.ts`. Pay close attention to
 2. **Deterministic sorting**: Orders by `updatedAt DESC, id ASC` so pagination order never flickers when two documents share the exact same millisecond timestamp.
 3. **Defensive copies (`{ ...record }`)**: Returns shallow clones so no caller outside the repository can accidentally mutate stored records in place.
 
+**Assembly guide for `src/documents/in-memory-documents.repository.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Bind a private map to the injectable repository and implement creation.**
+
+```ts part=build-docuflow-documents-crud-src-documents-in-memory-documents-repository-ts
+// src/documents/in-memory-documents.repository.ts
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import {
+  DocumentNotFoundError,
+  DuplicateDocumentTitleError,
+} from '../common/errors/domain-errors.js';
+import type {
+  CreateDocumentRecordInput,
+  DocumentRecord,
+  ListDocumentsOptions,
+  ListDocumentsResult,
+} from './document.types.js';
+import type { DocumentsRepository } from './documents.repository.js';
+
+@Injectable()
+export class InMemoryDocumentsRepository implements DocumentsRepository {
+  private readonly records = new Map<string, DocumentRecord>();
+
+  async create(input: CreateDocumentRecordInput): Promise<DocumentRecord> {
+    this.assertUniqueTitle(input.workspaceId, input.title);
+
+    const now = new Date().toISOString();
+    const record: DocumentRecord = {
+      id: `doc_${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      title: input.title,
+      mimeType: input.mimeType,
+      status: 'PENDING_UPLOAD',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.records.set(record.id, record);
+    return { ...record };
+  }
+```
+
+Check uniqueness before insertion. Inspect the returned record and verify that editing it cannot change stored state. This process-local design will lose records on restart.
+
+::::exercise{id="build-docuflow-documents-crud-src-documents-in-memory-documents-repository-ts-2" type="your-turn" title="Close the tenant boundary on reads"}
+
+Continue `src/documents/in-memory-documents.repository.ts` at the current insertion point. Implement async findById(workspaceId: string, documentId: string) returning Promise of DocumentRecord or null. Read this.records once, hide cross-workspace matches and return a detached result.
+
+:::hint
+A document ID can be valid and still inaccessible in this workspace.
+:::
+
+:::hint
+Compare workspaceId before returning a shallow copy. Avoid throwing a different error on a tenant mismatch.
+:::
+
+:::solution
+```ts part=build-docuflow-documents-crud-src-documents-in-memory-documents-repository-ts
+  async findById(
+    workspaceId: string,
+    documentId: string,
+  ): Promise<DocumentRecord | null> {
+    const record = this.records.get(documentId);
+    if (!record || record.workspaceId !== workspaceId) {
+      return null;
+    }
+    return { ...record };
+  }
+```
+
+Create an item in A. Read it from B and expect null. Edit the title on a returned A record and read again. The stored title must survive. Shallow copying suffices for the current flat fields.
+:::
+::::
+
+**3 · Apply workspace and status restrictions before sorting and pagination.**
+
+```ts part=build-docuflow-documents-crud-src-documents-in-memory-documents-repository-ts
+  async listByWorkspace(
+    workspaceId: string,
+    options: ListDocumentsOptions,
+  ): Promise<ListDocumentsResult> {
+    const matching = Array.from(this.records.values())
+      .filter(
+        (doc) =>
+          doc.workspaceId === workspaceId &&
+          (options.status === undefined || doc.status === options.status),
+      )
+      .sort((a, b) => {
+        if (a.updatedAt !== b.updatedAt) {
+          return b.updatedAt.localeCompare(a.updatedAt);
+        }
+        return a.id.localeCompare(b.id);
+      });
+
+    const slice = matching
+      .slice(options.offset, options.offset + options.limit)
+      .map((doc) => ({ ...doc }));
+
+    return {
+      items: slice,
+      total: matching.length,
+    };
+  }
+```
+
+Slicing first could leak counts or yield short pages. Compare total and items.length with a limit of one and two visible rows. Repeat with another tenant’s rows present.
+
+**4 · Update within the same workspace while preserving immutable identity.**
+
+```ts part=build-docuflow-documents-crud-src-documents-in-memory-documents-repository-ts
+  async updateTitle(
+    workspaceId: string,
+    documentId: string,
+    title: string,
+  ): Promise<DocumentRecord> {
+    const existing = this.records.get(documentId);
+    if (!existing || existing.workspaceId !== workspaceId) {
+      throw new DocumentNotFoundError(workspaceId, documentId);
+    }
+
+    this.assertUniqueTitle(workspaceId, title, documentId);
+
+    const updated: DocumentRecord = {
+      ...existing,
+      title,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.records.set(documentId, updated);
+    return { ...updated };
+  }
+```
+
+Exclude the current ID from uniqueness checks. Renaming a record to its own title should succeed while adopting another record’s title should fail before mutation.
+
+**5 · Guard deletion and centralize the duplicate predicate.**
+
+```ts part=build-docuflow-documents-crud-src-documents-in-memory-documents-repository-ts
+  async delete(workspaceId: string, documentId: string): Promise<boolean> {
+    const existing = this.records.get(documentId);
+    if (!existing || existing.workspaceId !== workspaceId) {
+      return false;
+    }
+    return this.records.delete(documentId);
+  }
+
+  private assertUniqueTitle(
+    workspaceId: string,
+    title: string,
+    excludeDocumentId?: string,
+  ): void {
+    const normalized = title.toLowerCase();
+    for (const doc of this.records.values()) {
+      if (
+        doc.workspaceId === workspaceId &&
+        doc.id !== excludeDocumentId &&
+        doc.title.toLowerCase() === normalized
+      ) {
+        throw new DuplicateDocumentTitleError(workspaceId, title);
+      }
+    }
+  }
+}
+```
+
+A scoped read before delete prevents an identifier from granting access. Check that changing only letter case still collides inside one workspace but remains legal across workspaces.
+
+::::complete-implementation{id="build-docuflow-documents-crud-src-documents-in-memory-documents-repository-ts" file="src/documents/in-memory-documents.repository.ts" title="in-memory-documents.repository.ts" assembled="true"}
 ```ts
 // src/documents/in-memory-documents.repository.ts
 import { Injectable } from '@nestjs/common';
@@ -497,7 +923,6 @@ export class InMemoryDocumentsRepository implements DocumentsRepository {
     this.records.set(record.id, record);
     return { ...record };
   }
-
   async findById(
     workspaceId: string,
     documentId: string,
@@ -508,7 +933,6 @@ export class InMemoryDocumentsRepository implements DocumentsRepository {
     }
     return { ...record };
   }
-
   async listByWorkspace(
     workspaceId: string,
     options: ListDocumentsOptions,
@@ -535,7 +959,6 @@ export class InMemoryDocumentsRepository implements DocumentsRepository {
       total: matching.length,
     };
   }
-
   async updateTitle(
     workspaceId: string,
     documentId: string,
@@ -557,7 +980,6 @@ export class InMemoryDocumentsRepository implements DocumentsRepository {
     this.records.set(documentId, updated);
     return { ...updated };
   }
-
   async delete(workspaceId: string, documentId: string): Promise<boolean> {
     const existing = this.records.get(documentId);
     if (!existing || existing.workspaceId !== workspaceId) {
@@ -584,9 +1006,128 @@ export class InMemoryDocumentsRepository implements DocumentsRepository {
   }
 }
 ```
+::::
 
 Now create `src/documents/documents.service.ts`. Notice how `toResponseDto` explicitly projects public fields (omitting internal fields like `createdAt` or future storage keys until the API contract exposes them):
 
+**Assembly guide for `src/documents/documents.service.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Inject the repository through its token and convert validated input to a create command.**
+
+```ts part=build-docuflow-documents-crud-src-documents-documents-service-ts
+// src/documents/documents.service.ts
+import { Inject, Injectable } from '@nestjs/common';
+import { DocumentNotFoundError } from '../common/errors/domain-errors.js';
+import {
+  DOCUMENTS_REPOSITORY,
+  type DocumentsRepository,
+} from './documents.repository.js';
+import type {
+  DocumentRecord,
+  DocumentResponseDto,
+  ListDocumentsOptions,
+} from './document.types.js';
+import type { CreateDocumentDto } from './dto/create-document.dto.js';
+import type { UpdateDocumentDto } from './dto/update-document.dto.js';
+
+@Injectable()
+export class DocumentsService {
+  constructor(
+    @Inject(DOCUMENTS_REPOSITORY)
+    private readonly repository: DocumentsRepository,
+  ) {}
+
+  async createDocument(
+    workspaceId: string,
+    dto: CreateDocumentDto,
+  ): Promise<DocumentResponseDto> {
+    const record = await this.repository.create({
+      workspaceId,
+      title: dto.title,
+      mimeType: dto.mimeType,
+    });
+    return this.toResponseDto(record);
+  }
+```
+
+The runtime token survives interface erasure. The workspace comes from the route. Trace where a body attempting to override it would be rejected.
+
+**2 · Project page results and convert missing records into domain failures.**
+
+```ts part=build-docuflow-documents-crud-src-documents-documents-service-ts
+  async listDocuments(
+    workspaceId: string,
+    options: ListDocumentsOptions,
+  ): Promise<{ items: DocumentResponseDto[]; total: number }> {
+    const { items, total } = await this.repository.listByWorkspace(
+      workspaceId,
+      options,
+    );
+    return {
+      items: items.map((doc) => this.toResponseDto(doc)),
+      total,
+    };
+  }
+
+  async getDocument(
+    workspaceId: string,
+    documentId: string,
+  ): Promise<DocumentResponseDto> {
+    const record = await this.repository.findById(workspaceId, documentId);
+    if (!record) {
+      throw new DocumentNotFoundError(workspaceId, documentId);
+    }
+    return this.toResponseDto(record);
+  }
+```
+
+A missing item and an empty collection have different contracts. Check a new workspace returns an empty page while a specific unknown ID raises the missing-document error.
+
+**3 · Translate failed updates and deletes consistently.**
+
+```ts part=build-docuflow-documents-crud-src-documents-documents-service-ts
+  async updateDocument(
+    workspaceId: string,
+    documentId: string,
+    dto: UpdateDocumentDto,
+  ): Promise<DocumentResponseDto> {
+    const updated = await this.repository.updateTitle(
+      workspaceId,
+      documentId,
+      dto.title,
+    );
+    return this.toResponseDto(updated);
+  }
+
+  async deleteDocument(workspaceId: string, documentId: string): Promise<void> {
+    const deleted = await this.repository.delete(workspaceId, documentId);
+    if (!deleted) {
+      throw new DocumentNotFoundError(workspaceId, documentId);
+    }
+  }
+```
+
+The repository supplies absence signals. The service supplies meaning. Try both operations on a removed document and verify that neither returns a success DTO.
+
+**4 · Limit the public fields at a single exit point.**
+
+```ts part=build-docuflow-documents-crud-src-documents-documents-service-ts
+  private toResponseDto(record: DocumentRecord): DocumentResponseDto {
+    return {
+      id: record.id,
+      workspaceId: record.workspaceId,
+      title: record.title,
+      mimeType: record.mimeType,
+      status: record.status,
+      updatedAt: record.updatedAt,
+    };
+  }
+}
+```
+
+A new storage property cannot escape through an explicit projection. Compare keys in create and read responses before adding another field.
+
+::::complete-implementation{id="build-docuflow-documents-crud-src-documents-documents-service-ts" file="src/documents/documents.service.ts" title="documents.service.ts" assembled="true"}
 ```ts
 // src/documents/documents.service.ts
 import { Inject, Injectable } from '@nestjs/common';
@@ -621,7 +1162,6 @@ export class DocumentsService {
     });
     return this.toResponseDto(record);
   }
-
   async listDocuments(
     workspaceId: string,
     options: ListDocumentsOptions,
@@ -646,7 +1186,6 @@ export class DocumentsService {
     }
     return this.toResponseDto(record);
   }
-
   async updateDocument(
     workspaceId: string,
     documentId: string,
@@ -666,7 +1205,6 @@ export class DocumentsService {
       throw new DocumentNotFoundError(workspaceId, documentId);
     }
   }
-
   private toResponseDto(record: DocumentRecord): DocumentResponseDto {
     return {
       id: record.id,
@@ -679,9 +1217,112 @@ export class DocumentsService {
   }
 }
 ```
+::::
 
 Now create `src/documents/documents.controller.ts`. Notice how thin the controller is: it deals strictly with HTTP routes, status codes, `Location` header, and delegating to `DocumentsService`. Using `@Res({ passthrough: true }) res: Response` lets us set response headers while still letting NestJS serialize the returned object automatically!
 
+**Assembly guide for `src/documents/documents.controller.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Mount a workspace-scoped collection and describe creation.**
+
+```ts part=build-docuflow-documents-crud-src-documents-documents-controller-ts
+// src/documents/documents.controller.ts
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Res,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import { DocumentsService } from './documents.service.js';
+import { CreateDocumentDto } from './dto/create-document.dto.js';
+import { UpdateDocumentDto } from './dto/update-document.dto.js';
+
+@Controller('api/v1/workspaces/:workspaceId/documents')
+export class DocumentsController {
+  constructor(private readonly documentsService: DocumentsService) {}
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async createDocument(
+    @Param('workspaceId') workspaceId: string,
+    @Body() dto: CreateDocumentDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const created = await this.documentsService.createDocument(workspaceId, dto);
+    res.setHeader(
+      'Location',
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/documents/${created.id}`,
+    );
+    return created;
+  }
+```
+
+Decorated parameters determine which values Nest validates at runtime. Check Location on the 201 while leaving body serialization to Nest.
+
+**2 · Handle collection and individual reads separately.**
+
+```ts part=build-docuflow-documents-crud-src-documents-documents-controller-ts
+  @Get()
+  async listDocuments(@Param('workspaceId') workspaceId: string) {
+    const { items, total } = await this.documentsService.listDocuments(
+      workspaceId,
+      { limit: 20, offset: 0 },
+    );
+    return {
+      data: items,
+      pagination: {
+        total,
+        limit: 20,
+        offset: 0,
+        hasMore: items.length < total,
+      },
+    };
+  }
+
+  @Get(':documentId')
+  async getDocument(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+  ) {
+    return this.documentsService.getDocument(workspaceId, documentId);
+  }
+```
+
+Collection queries represent a page. Member reads use two path values. Trace the same document ID under two workspace prefixes and verify the service receives both inputs.
+
+**3 · Map partial mutations and deletion to distinct return contracts.**
+
+```ts part=build-docuflow-documents-crud-src-documents-documents-controller-ts
+  @Patch(':documentId')
+  async updateDocument(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Body() dto: UpdateDocumentDto,
+  ) {
+    return this.documentsService.updateDocument(workspaceId, documentId, dto);
+  }
+
+  @Delete(':documentId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async deleteDocument(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+  ): Promise<void> {
+    await this.documentsService.deleteDocument(workspaceId, documentId);
+  }
+}
+```
+
+PATCH returns a representation. DELETE ends without one. Inspect that a 204 has zero body bytes and that a repeated delete reaches the filter.
+
+::::complete-implementation{id="build-docuflow-documents-crud-src-documents-documents-controller-ts" file="src/documents/documents.controller.ts" title="documents.controller.ts" assembled="true"}
 ```ts
 // src/documents/documents.controller.ts
 import {
@@ -719,7 +1360,6 @@ export class DocumentsController {
     );
     return created;
   }
-
   @Get()
   async listDocuments(@Param('workspaceId') workspaceId: string) {
     const { items, total } = await this.documentsService.listDocuments(
@@ -744,7 +1384,6 @@ export class DocumentsController {
   ) {
     return this.documentsService.getDocument(workspaceId, documentId);
   }
-
   @Patch(':documentId')
   async updateDocument(
     @Param('workspaceId') workspaceId: string,
@@ -764,6 +1403,7 @@ export class DocumentsController {
   }
 }
 ```
+::::
 
 Wire the module in `src/documents/documents.module.ts`:
 
@@ -855,19 +1495,25 @@ X-Content-Type-Options: nosniff
 
 ---
 
+The global filter changes the earlier missing-route contract. In `test/health.spec.ts` replace the two expected properties in the missing-route assertion with `status: 404, title: 'Not Found'`. Keep the HTTP status check. Run the health suite to verify the filter applies to unmatched routes as well as document errors.
+
 ## Step 7: Automated Vitest + Supertest CRUD & Validation Suite
 
 Create `test/documents-crud.e2e.test.ts` to verify every CRUD transition, mass-assignment defense, workspace isolation, and RFC 9457 error response:
 
-```ts
+**Assembly guide for `test/documents-crud.e2e.test.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Boot a clean application for each case using shared HTTP setup.**
+
+```ts part=build-docuflow-documents-crud-test-documents-crud-e2e-test-ts
 // test/documents-crud.e2e.test.ts
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AppModule } from '../src/app.module.js';
-import { configureApp } from '../src/app.setup.js';
+import { AppModule } from '../dist/app.module.js';
+import { configureApp } from '../dist/app.setup.js';
 
 describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
   let app: INestApplication;
@@ -885,7 +1531,13 @@ describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
   afterEach(async () => {
     await app.close();
   });
+```
 
+An isolated map makes ordering irrelevant. Always close the app after a failed test too. Check setup includes the global pipe and filter before testing rejection.
+
+**2 · Create a fixture through HTTP and capture its returned identity.**
+
+```ts part=build-docuflow-documents-crud-test-documents-crud-e2e-test-ts
   it('creates, reads, lists, updates, and deletes a document with proper HTTP semantics', async () => {
     const server = app.getHttpServer();
 
@@ -904,7 +1556,13 @@ describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
     expect(createdRes.headers.location).toBe(
       `/api/v1/workspaces/ws_alpha/documents/${created.id}`,
     );
+```
 
+The test uses public fields instead of inspecting repository internals. Verify Location identifies the same record as the body before following it.
+
+**3 · Compare member and list results within the same workspace.**
+
+```ts part=build-docuflow-documents-crud-test-documents-crud-e2e-test-ts
     // 2. GET singleton -> 200 OK
     const fetchedRes = await request(server)
       .get(`/api/v1/workspaces/ws_alpha/documents/${created.id}`)
@@ -922,7 +1580,13 @@ describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
       offset: 0,
       hasMore: false,
     });
+```
 
+A stubbed create could return an object without storing it. These reads make that bug visible. Check the total as well as the first item.
+
+**4 · Update and remove the fixture, then repeat deletion.**
+
+```ts part=build-docuflow-documents-crud-test-documents-crud-e2e-test-ts
     // 4. PATCH title -> 200 OK
     const patchedRes = await request(server)
       .patch(`/api/v1/workspaces/ws_alpha/documents/${created.id}`)
@@ -943,7 +1607,13 @@ describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
     expect(secondDel.headers['content-type']).toContain('application/problem+json');
     expect(secondDel.body.code).toBe('DOCUMENT_NOT_FOUND');
   });
+```
 
+A 404 after a 204 confirms absence. Verify that the changed title appears before deletion to isolate a broken update from a broken delete.
+
+**5 · Submit a mass-assignment attempt and check the error contract.**
+
+```ts part=build-docuflow-documents-crud-test-documents-crud-e2e-test-ts
   it('rejects mass-assignment fields and invalid payloads with 400 Problem Details', async () => {
     const server = app.getHttpServer();
 
@@ -965,7 +1635,13 @@ describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
         'property status should not exist',
       ]),
     );
+```
 
+The public problem fields and media type should be stable even if the internal validator changes. Check that unexpected keys cause rejection before the service runs.
+
+**6 · Distinguish malformed values from duplicate titles and cross-tenant reuse.**
+
+```ts part=build-docuflow-documents-crud-test-documents-crud-e2e-test-ts
     await request(server)
       .post('/api/v1/workspaces/ws_alpha/documents')
       .send({ title: '   ', mimeType: 'text/plain' })
@@ -997,7 +1673,24 @@ describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
       .post('/api/v1/workspaces/ws_beta/documents')
       .send({ title: 'Onboarding Guide', mimeType: 'text/plain' })
       .expect(201);
+```
 
+Keep the title constant while varying case and workspace. A conflict must apply only in the original workspace. Keep the first record’s ID for the next assertions.
+
+::::exercise{id="build-docuflow-documents-crud-test-documents-crud-e2e-test-ts-7" type="testing-challenge" title="Test read and write isolation together"}
+
+Continue `test/documents-crud.e2e.test.ts` at the current insertion point. Use created.body.id from the original workspace in GET and PATCH requests under ws_beta. Assert 404 for both, provide a valid replacement title, and close the case and suite.
+
+:::hint
+Reuse request(server) for each operation so both pass through the real router.
+:::
+
+:::hint
+A malformed PATCH could return 400 before exercising the tenant check. Send a nonempty title.
+:::
+
+:::solution
+```ts part=build-docuflow-documents-crud-test-documents-crud-e2e-test-ts
     // Cross-workspace GET and PATCH must return 404
     await request(server)
       .get(`/api/v1/workspaces/ws_beta/documents/${created.body.id}`)
@@ -1010,6 +1703,158 @@ describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
   });
 });
 ```
+
+Run npm test. Remove only the update workspace check locally to see whether the write assertion detects it. Restore the check. An identical 404 avoids telling another tenant that this ID exists.
+:::
+::::
+
+::::complete-implementation{id="build-docuflow-documents-crud-test-documents-crud-e2e-test-ts" file="test/documents-crud.e2e.test.ts" title="documents-crud.e2e.test.ts" assembled="true"}
+```ts
+// test/documents-crud.e2e.test.ts
+import 'reflect-metadata';
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AppModule } from '../dist/app.module.js';
+import { configureApp } from '../dist/app.setup.js';
+
+describe('Documents API — CRUD, Validation, and Error Envelopes', () => {
+  let app: INestApplication;
+
+  beforeEach(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+  it('creates, reads, lists, updates, and deletes a document with proper HTTP semantics', async () => {
+    const server = app.getHttpServer();
+
+    // 1. POST -> 201 Created + Location header + trimmed title
+    const createdRes = await request(server)
+      .post('/api/v1/workspaces/ws_alpha/documents')
+      .send({ title: '  Q4 Architecture  ', mimeType: 'application/pdf' })
+      .expect(201);
+
+    const created = createdRes.body;
+    expect(created.id).toMatch(/^doc_/);
+    expect(created.workspaceId).toBe('ws_alpha');
+    expect(created.title).toBe('Q4 Architecture');
+    expect(created.mimeType).toBe('application/pdf');
+    expect(created.status).toBe('PENDING_UPLOAD');
+    expect(createdRes.headers.location).toBe(
+      `/api/v1/workspaces/ws_alpha/documents/${created.id}`,
+    );
+    // 2. GET singleton -> 200 OK
+    const fetchedRes = await request(server)
+      .get(`/api/v1/workspaces/ws_alpha/documents/${created.id}`)
+      .expect(200);
+    expect(fetchedRes.body).toEqual(created);
+
+    // 3. GET collection -> 200 OK with pagination envelope
+    const listRes = await request(server)
+      .get('/api/v1/workspaces/ws_alpha/documents')
+      .expect(200);
+    expect(listRes.body.data).toHaveLength(1);
+    expect(listRes.body.pagination).toEqual({
+      total: 1,
+      limit: 20,
+      offset: 0,
+      hasMore: false,
+    });
+    // 4. PATCH title -> 200 OK
+    const patchedRes = await request(server)
+      .patch(`/api/v1/workspaces/ws_alpha/documents/${created.id}`)
+      .send({ title: '  Q4 Architecture (Final)  ' })
+      .expect(200);
+    expect(patchedRes.body.title).toBe('Q4 Architecture (Final)');
+
+    // 5. DELETE -> 204 No Content with empty body
+    const deletedRes = await request(server)
+      .delete(`/api/v1/workspaces/ws_alpha/documents/${created.id}`)
+      .expect(204);
+    expect(deletedRes.text).toBe('');
+
+    // 6. Second DELETE -> 404 Problem Details
+    const secondDel = await request(server)
+      .delete(`/api/v1/workspaces/ws_alpha/documents/${created.id}`)
+      .expect(404);
+    expect(secondDel.headers['content-type']).toContain('application/problem+json');
+    expect(secondDel.body.code).toBe('DOCUMENT_NOT_FOUND');
+  });
+  it('rejects mass-assignment fields and invalid payloads with 400 Problem Details', async () => {
+    const server = app.getHttpServer();
+
+    const massAssign = await request(server)
+      .post('/api/v1/workspaces/ws_alpha/documents')
+      .send({
+        title: 'Safe Title',
+        mimeType: 'text/plain',
+        workspaceId: 'ws_victim',
+        status: 'INDEXED',
+      })
+      .expect(400);
+
+    expect(massAssign.headers['content-type']).toContain('application/problem+json');
+    expect(massAssign.body.code).toBe('VALIDATION_ERROR');
+    expect(massAssign.body.errors).toEqual(
+      expect.arrayContaining([
+        'property workspaceId should not exist',
+        'property status should not exist',
+      ]),
+    );
+    await request(server)
+      .post('/api/v1/workspaces/ws_alpha/documents')
+      .send({ title: '   ', mimeType: 'text/plain' })
+      .expect(400);
+
+    await request(server)
+      .post('/api/v1/workspaces/ws_alpha/documents')
+      .send({ title: 'Bad Mime', mimeType: 'text/html' })
+      .expect(400);
+  });
+
+  it('enforces case-insensitive title uniqueness per workspace and isolates tenants', async () => {
+    const server = app.getHttpServer();
+
+    const created = await request(server)
+      .post('/api/v1/workspaces/ws_alpha/documents')
+      .send({ title: 'Onboarding Guide', mimeType: 'text/plain' })
+      .expect(201);
+
+    // Same workspace, different casing -> 409 Conflict
+    const dup = await request(server)
+      .post('/api/v1/workspaces/ws_alpha/documents')
+      .send({ title: 'onboarding guide', mimeType: 'application/pdf' })
+      .expect(409);
+    expect(dup.body.code).toBe('DUPLICATE_DOCUMENT_TITLE');
+
+    // Different workspace with identical title -> 201 Created (allowed!)
+    await request(server)
+      .post('/api/v1/workspaces/ws_beta/documents')
+      .send({ title: 'Onboarding Guide', mimeType: 'text/plain' })
+      .expect(201);
+    // Cross-workspace GET and PATCH must return 404
+    await request(server)
+      .get(`/api/v1/workspaces/ws_beta/documents/${created.body.id}`)
+      .expect(404);
+
+    await request(server)
+      .patch(`/api/v1/workspaces/ws_beta/documents/${created.body.id}`)
+      .send({ title: 'Hijacked' })
+      .expect(404);
+  });
+});
+```
+::::
 
 Run the test suite:
 

@@ -131,7 +131,11 @@ Run this self-contained Node.js script to inspect exact `xmin`/`xmax` tuple vers
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node mvcc-simulator-lab.mjs`
 
-```js
+**Assembly guide for `mvcc-simulator-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Assign transaction IDs and capture a stable snapshot at begin.**
+
+```js part=build-transactions-acid-mvcc-mvcc-simulator-lab-mjs
 class MvccEngine {
   constructor() {
     this.nextXid = 100;
@@ -152,7 +156,13 @@ class MvccEngine {
     this.activeTx.add(xid);
     return { xid, snapshot };
   }
+```
 
+A snapshot needs both a future boundary and transactions already in flight. Check which identifiers the reader records before starting a writer. This simulator keeps one snapshot per transaction.
+
+**2 · Resolve each transaction’s visibility independently of the tuple it touched.**
+
+```js part=build-transactions-acid-mvcc-mvcc-simulator-lab-mjs
   commit(tx) {
     this.txStatus.set(tx.xid, 'COMMITTED');
     this.activeTx.delete(tx.xid);
@@ -171,7 +181,24 @@ class MvccEngine {
     if (snapshot.inProgressAtStart.has(xid)) return false;
     return true;
   }
+```
 
+Current status alone would let an old reader see a later commit. Follow a writer active at snapshot creation and verify that it remains excluded after commit.
+
+::::exercise{id="build-transactions-acid-mvcc-mvcc-simulator-lab-mjs-3" type="your-turn" title="Compose creation and removal visibility"}
+
+Continue `mvcc-simulator-lab.mjs` at the current insertion point. Implement isTupleVisible(tuple, snapshot) using this.isXidVisible. Accept only visible creations with no visible deleting transaction. Zero xmax denotes no deletion.
+
+:::hint
+Check xmin first. A missing deletion cannot make an uncommitted insert visible.
+:::
+
+:::hint
+A nonzero xmax can still name a writer hidden from this reader.
+:::
+
+:::solution
+```js part=build-transactions-acid-mvcc-mvcc-simulator-lab-mjs
   isTupleVisible(tuple, snapshot) {
     const createdVisible = this.isXidVisible(tuple.xmin, snapshot);
     if (!createdVisible) return false;
@@ -180,7 +207,15 @@ class MvccEngine {
     const deletedVisible = this.isXidVisible(tuple.xmax, snapshot);
     return !deletedVisible;
   }
+```
 
+Trace a committed creation with an in-progress delete. The old reader must retain it. A later snapshot after deletion must drop it. Testing xmax for zero alone would expose the change too early.
+:::
+::::
+
+**4 · Append versions and query them through the visibility rule.**
+
+```js part=build-transactions-acid-mvcc-mvcc-simulator-lab-mjs
   insert(tx, id, title) {
     this.heap.push({ id, title, xmin: tx.xid, xmax: 0 });
   }
@@ -199,7 +234,13 @@ class MvccEngine {
       .filter((t) => this.isTupleVisible(t, tx.snapshot))
       .map(({ id, title, xmin, xmax }) => ({ id, title, xmin, xmax }));
   }
+```
 
+An update marks the old tuple then appends a replacement. Check that a rollback hides the replacement and restores the old version’s visibility. Real write conflicts require additional coordination.
+
+**5 · Reclaim unreachable versions in this simplified transaction history.**
+
+```js part=build-transactions-acid-mvcc-mvcc-simulator-lab-mjs
   vacuum() {
     // Oldest active xid horizon: cannot remove tuples still needed by active snapshots
     const oldestActiveXid =
@@ -216,7 +257,13 @@ class MvccEngine {
     return { removed: before - this.heap.length, remaining: this.heap.length, oldestActiveXid };
   }
 }
+```
 
+Keep versions needed by the older reader and drop aborted inserts. The age comparison here models the supplied schedule only. A general implementation must account for every retained snapshot, including writers active when it was taken.
+
+**6 · Run a reader across a concurrent update and commit.**
+
+```js part=build-transactions-acid-mvcc-mvcc-simulator-lab-mjs
 const db = new MvccEngine();
 
 // Seed committed row (xid 100)
@@ -241,7 +288,24 @@ db.commit(txWriter);
 const txNewReader = db.begin();
 console.log('4. New Reader (xid 103) after commit:', db.selectAll(txNewReader));
 console.log('5. Old Reader (xid 101) still isolated:', db.selectAll(txReader));
+```
 
+Compare selectAll before and after the writer commits. The old reader retains its view. A fresh reader gets the replacement without waiting for the old snapshot to finish.
+
+::::exercise{id="build-transactions-acid-mvcc-mvcc-simulator-lab-mjs-7" type="predict-output" title="Predict the reclamation boundary"}
+
+Continue `mvcc-simulator-lab.mjs` at the current insertion point. Call vacuum while both readers are active, finish the readers and call vacuum again. Predict which pass removes the old version and compare the reported remaining counts.
+
+:::hint
+Look at the oldest active transaction on each pass.
+:::
+
+:::hint
+Commit both reader objects using db.commit before the second call.
+:::
+
+:::solution
+```js part=build-transactions-acid-mvcc-mvcc-simulator-lab-mjs
 // VACUUM while txReader (xid 101) is still open CANNOT reclaim Draft v1!
 console.log('6. VACUUM while xid 101 is still open:', db.vacuum());
 
@@ -251,6 +315,127 @@ db.commit(txNewReader);
 console.log('7. VACUUM after all old snapshots close:', db.vacuum());
 console.log('8. Physical heap tuples remaining:', db.heap);
 ```
+
+The first pass retains the old version because an older reader can see it. The second can remove it in this schedule. Compare removed and remaining separately to avoid confusing logical deletion with physical reclamation.
+:::
+::::
+
+::::complete-implementation{id="build-transactions-acid-mvcc-mvcc-simulator-lab-mjs" file="mvcc-simulator-lab.mjs" title="mvcc-simulator-lab.mjs" assembled="true"}
+```js
+class MvccEngine {
+  constructor() {
+    this.nextXid = 100;
+    this.txStatus = new Map(); // xid -> 'IN_PROGRESS' | 'COMMITTED' | 'ABORTED'
+    this.activeTx = new Set();
+    this.heap = []; // Array of tuple versions: { id, title, xmin, xmax }
+  }
+
+  begin() {
+    const xid = this.nextXid++;
+    // Snapshot captures all currently active xids + high-water mark nextXid
+    const snapshot = {
+      ownerXid: xid,
+      xmaxLimit: this.nextXid,
+      inProgressAtStart: new Set(this.activeTx),
+    };
+    this.txStatus.set(xid, 'IN_PROGRESS');
+    this.activeTx.add(xid);
+    return { xid, snapshot };
+  }
+  commit(tx) {
+    this.txStatus.set(tx.xid, 'COMMITTED');
+    this.activeTx.delete(tx.xid);
+  }
+
+  rollback(tx) {
+    this.txStatus.set(tx.xid, 'ABORTED');
+    this.activeTx.delete(tx.xid);
+  }
+
+  isXidVisible(xid, snapshot) {
+    if (xid === 0) return false;
+    if (xid === snapshot.ownerXid) return true; // A transaction always sees its own writes
+    if (this.txStatus.get(xid) !== 'COMMITTED') return false;
+    if (xid >= snapshot.xmaxLimit) return false;
+    if (snapshot.inProgressAtStart.has(xid)) return false;
+    return true;
+  }
+  isTupleVisible(tuple, snapshot) {
+    const createdVisible = this.isXidVisible(tuple.xmin, snapshot);
+    if (!createdVisible) return false;
+    if (tuple.xmax === 0) return true;
+    // Tuple is visible if the deleting/updating transaction is NOT visible to our snapshot
+    const deletedVisible = this.isXidVisible(tuple.xmax, snapshot);
+    return !deletedVisible;
+  }
+  insert(tx, id, title) {
+    this.heap.push({ id, title, xmin: tx.xid, xmax: 0 });
+  }
+
+  update(tx, id, newTitle) {
+    const liveTuple = this.heap.find(
+      (t) => t.id === id && this.isTupleVisible(t, tx.snapshot),
+    );
+    if (!liveTuple) throw new Error(`Row ${id} not found`);
+    liveTuple.xmax = tx.xid;
+    this.heap.push({ id, title: newTitle, xmin: tx.xid, xmax: 0 });
+  }
+
+  selectAll(tx) {
+    return this.heap
+      .filter((t) => this.isTupleVisible(t, tx.snapshot))
+      .map(({ id, title, xmin, xmax }) => ({ id, title, xmin, xmax }));
+  }
+  vacuum() {
+    // Oldest active xid horizon: cannot remove tuples still needed by active snapshots
+    const oldestActiveXid =
+      this.activeTx.size > 0 ? Math.min(...this.activeTx) : this.nextXid;
+
+    const before = this.heap.length;
+    this.heap = this.heap.filter((t) => {
+      if (this.txStatus.get(t.xmin) === 'ABORTED') return false; // Aborted insert -> dead
+      if (t.xmax !== 0 && this.txStatus.get(t.xmax) === 'COMMITTED' && t.xmax < oldestActiveXid) {
+        return false; // Expired before oldest active snapshot -> dead
+      }
+      return true;
+    });
+    return { removed: before - this.heap.length, remaining: this.heap.length, oldestActiveXid };
+  }
+}
+const db = new MvccEngine();
+
+// Seed committed row (xid 100)
+const txSeed = db.begin();
+db.insert(txSeed, 'doc_1', 'Draft v1');
+db.commit(txSeed);
+
+// Long-running reader starts (xid 101)
+const txReader = db.begin();
+console.log('1. Reader (xid 101) initial view:', db.selectAll(txReader));
+
+// Writer updates doc_1 (xid 102) but has NOT committed yet
+const txWriter = db.begin();
+db.update(txWriter, 'doc_1', 'Final v2');
+console.log('2. Writer (xid 102) own uncommitted view:', db.selectAll(txWriter));
+console.log('3. Reader (xid 101) while writer is uncommitted:', db.selectAll(txReader));
+
+// Writer commits
+db.commit(txWriter);
+
+// Brand-new reader (xid 103) sees Final v2; old reader (xid 101) STILL sees Draft v1
+const txNewReader = db.begin();
+console.log('4. New Reader (xid 103) after commit:', db.selectAll(txNewReader));
+console.log('5. Old Reader (xid 101) still isolated:', db.selectAll(txReader));
+// VACUUM while txReader (xid 101) is still open CANNOT reclaim Draft v1!
+console.log('6. VACUUM while xid 101 is still open:', db.vacuum());
+
+// Close both readers, then VACUUM reclaims the dead Draft v1 tuple
+db.commit(txReader);
+db.commit(txNewReader);
+console.log('7. VACUUM after all old snapshots close:', db.vacuum());
+console.log('8. Physical heap tuples remaining:', db.heap);
+```
+::::
 
 ### Expected Output
 

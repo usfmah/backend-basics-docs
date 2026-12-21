@@ -184,6 +184,263 @@ Let's write a zero-dependency Node.js 24 experiment (`presign-mechanics-lab.mjs`
 
 Save as `presign-mechanics-lab.mjs`:
 
+**Build `presign-mechanics-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · presign-mechanics-lab.mjs.** Add this immediately after the preceding part in `presign-mechanics-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-presigned-urls-multipart-s3-0187
+// presign-mechanics-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+
+const SECRET = 'demo-s3-secret';
+const ACCESS_KEY = 'demo-key';
+const REGION = 'us-east-1';
+
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+const hmac = (k, s) => createHmac('sha256', k).update(s).digest();
+
+function formatAmzDate(date) {
+  return date.toISOString().replace(/[:-]|\.\d{3}/g, '');
+}
+
+function buildPresignedUrl({ baseUrl, method, path, contentType, expiresInSec, now = new Date() }) {
+  const url = new URL(path, baseUrl);
+  const amzDate = formatAmzDate(now);
+  const dateStamp = amzDate.slice(0, 8);
+  const scope = `${dateStamp}/${REGION}/s3/aws4_request`;
+
+  const params = new URLSearchParams({
+    'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+    'X-Amz-Credential': `${ACCESS_KEY}/${scope}`,
+    'X-Amz-Date': amzDate,
+    'X-Amz-Expires': String(expiresInSec),
+    'X-Amz-SignedHeaders': 'content-type;host',
+  });
+  params.sort();
+
+```
+
+**Check this part.** presign-mechanics-lab.mjs Dependencies: Node.js 24 built-ins only Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-presigned-urls-multipart-s3-0187-practice-1" type="testing-challenge" title="Verify the failure boundary in presign-mechanics-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `presign-mechanics-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · const canonicalRequest = [.** Add this immediately after the preceding part in `presign-mechanics-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-presigned-urls-multipart-s3-0187
+  const canonicalRequest = [
+    method.toUpperCase(),
+    url.pathname,
+    params.toString(),
+    `content-type:${contentType}\nhost:${url.host}\n`,
+    'content-type;host',
+    'UNSIGNED-PAYLOAD',
+  ].join('\n');
+
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    scope,
+    sha256(canonicalRequest),
+  ].join('\n');
+
+  const kSigning = hmac(
+    hmac(hmac(hmac(`AWS4${SECRET}`, dateStamp), REGION), 's3'),
+    'aws4_request',
+  );
+  const signature = createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+  params.set('X-Amz-Signature', signature);
+
+  url.search = params.toString();
+  return url.toString();
+}
+
+```
+
+**Check this part.** const canonicalRequest = [ `content-type:${contentType}\nhost:${url.host}\n`, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · function verifyPresignedRequest(req) {.** Add this immediately after the preceding part in `presign-mechanics-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-presigned-urls-multipart-s3-0187
+function verifyPresignedRequest(req) {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const providedSig = url.searchParams.get('X-Amz-Signature');
+  const amzDate = url.searchParams.get('X-Amz-Date');
+  const expiresSec = Number(url.searchParams.get('X-Amz-Expires'));
+  if (!providedSig || !amzDate || !Number.isFinite(expiresSec)) {
+    return { ok: false, reason: 'Missing signature parameters' };
+  }
+
+  // Check expiry
+  const iso = `${amzDate.slice(0, 4)}-${amzDate.slice(4, 6)}-${amzDate.slice(6, 8)}T${amzDate.slice(9, 11)}:${amzDate.slice(11, 13)}:${amzDate.slice(13, 15)}Z`;
+  const signedAtMs = Date.parse(iso);
+  if (Date.now() > signedAtMs + expiresSec * 1000) {
+    return { ok: false, reason: 'Request has expired' };
+  }
+
+  // Recompute expected signature using actual method, path, and content-type
+  const contentType = req.headers['content-type'] ?? '';
+  const recomputed = new URL(
+    buildPresignedUrl({
+      baseUrl: `http://${req.headers.host}`,
+      method: req.method,
+      path: url.pathname,
+      contentType,
+      expiresInSec: expiresSec,
+      now: new Date(signedAtMs),
+    }),
+  ).searchParams.get('X-Amz-Signature');
+
+```
+
+**Check this part.** function verifyPresignedRequest(req) { const url = new URL(req.url, `http://${req.headers.host}`); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · const a = Buffer.from(providedSig, 'hex');.** Add this immediately after the preceding part in `presign-mechanics-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-presigned-urls-multipart-s3-0187
+  const a = Buffer.from(providedSig, 'hex');
+  const b = Buffer.from(recomputed, 'hex');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    return { ok: false, reason: 'SignatureDoesNotMatch' };
+  }
+  return { ok: true };
+}
+
+const server = createServer((req, res) => {
+  const result = verifyPresignedRequest(req);
+  if (!result.ok) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: result.reason }));
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ stored: req.url.split('?')[0] }));
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const baseUrl = `http://127.0.0.1:${port}`;
+
+```
+
+**Check this part.** const a = Buffer.from(providedSig, 'hex'); const b = Buffer.from(recomputed, 'hex'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-presigned-urls-multipart-s3-0187-practice-2" type="testing-challenge" title="Verify the failure boundary in presign-mechanics-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `presign-mechanics-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · const validUrl = buildPresignedUrl({.** Add this immediately after the preceding part in `presign-mechanics-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-presigned-urls-multipart-s3-0187
+try {
+  const validUrl = buildPresignedUrl({
+    baseUrl,
+    method: 'PUT',
+    path: '/docuflow-local/workspaces/acme/documents/doc-1/u-1',
+    contentType: 'application/pdf',
+    expiresInSec: 60,
+  });
+
+  // 1. Valid PUT
+  const r1 = await fetch(validUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: '%PDF-1.7\n%%EOF\n',
+  });
+  console.log('1. Valid presigned PUT:', r1.status, await r1.json());
+
+  // 2. Tampered Content-Type (trying to sneak text/html)
+  const r2 = await fetch(validUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'text/html' },
+    body: '<script>alert(1)</script>',
+  });
+  console.log('2. Tampered Content-Type:', r2.status, await r2.json());
+
+```
+
+**Check this part.** const validUrl = buildPresignedUrl({ path: '/docuflow-local/workspaces/acme/documents/doc-1/u-1', Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · 3. Tampered tenant path (trying to write into another workspace).** Add this immediately after the preceding part in `presign-mechanics-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-presigned-urls-multipart-s3-0187
+  // 3. Tampered tenant path (trying to write into another workspace)
+  const tamperedPathUrl = validUrl.replace('/acme/', '/other/');
+  const r3 = await fetch(tamperedPathUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: '%PDF-1.7\n%%EOF\n',
+  });
+  console.log('3. Tampered workspace key:', r3.status, await r3.json());
+
+  // 4. Expired URL (signed 120s ago with 60s TTL)
+  const expiredUrl = buildPresignedUrl({
+    baseUrl,
+    method: 'PUT',
+    path: '/docuflow-local/workspaces/acme/documents/doc-1/u-2',
+    contentType: 'application/pdf',
+    expiresInSec: 60,
+    now: new Date(Date.now() - 120_000),
+  });
+  const r4 = await fetch(expiredUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: '%PDF-1.7\n%%EOF\n',
+  });
+  console.log('4. Expired presigned PUT:', r4.status, await r4.json());
+} finally {
+  server.close();
+}
+```
+
+**Check this part.** 3. Tampered tenant path (trying to write into another workspace) const tamperedPathUrl = validUrl.replace('/acme/', '/other/'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-presigned-urls-multipart-s3-0187" file="presign-mechanics-lab.mjs" title="Complete presign-mechanics-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // presign-mechanics-lab.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -348,7 +605,7 @@ try {
   server.close();
 }
 ```
-
+::::
 Run it:
 
 ```bash

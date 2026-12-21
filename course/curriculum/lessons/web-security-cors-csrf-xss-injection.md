@@ -190,6 +190,177 @@ Let's run a standalone Node.js 24 HTTP server and test harness that validates ex
 **Filename:** `web-security-lab.mjs`
 **Dependencies:** Node.js 24 built-ins only (`node:http`, `node:assert/strict`)
 
+**Assembly guide for `web-security-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Apply response hardening separately from the cross-origin allowlist.**
+
+```js part=build-web-security-cors-csrf-xss-injection-web-security-lab-mjs
+import http from 'node:http';
+import assert from 'node:assert/strict';
+
+const ALLOWED_ORIGINS = new Set(['https://app.docuflow.example']);
+
+function applySecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
+}
+
+function applyCors(req, res) {
+  const origin = req.headers.origin;
+  res.setHeader('Vary', 'Origin');
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    return true;
+  }
+  return false;
+}
+```
+
+Inspect which headers are unconditional and which depend on an exact origin match. Vary tells caches the response can change with Origin. A successful CORS check alone grants no application permissions.
+
+::::exercise{id="build-web-security-cors-csrf-xss-injection-web-security-lab-mjs-2" type="your-turn" title="Encode text for an HTML context"}
+
+Continue `web-security-lab.mjs` at the current insertion point. Implement escapeHtml(untrusted) returning a string with ampersand, angle brackets and both quote marks encoded as HTML entities. Avoid double encoding the entities you generate.
+
+:::hint
+Start by converting the input to a string. Replace original ampersands first.
+:::
+
+:::hint
+Use replaceAll for each character. Use quot for double quote and numeric 39 for apostrophe.
+:::
+
+:::solution
+```js part=build-web-security-cors-csrf-xss-injection-web-security-lab-mjs
+function escapeHtml(untrusted) {
+  return String(untrusted)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+```
+
+Test a literal ampersand followed by an opening bracket. The output should contain one entity for each input character. This encoder is scoped to HTML text. Using textContent is preferable when building DOM nodes.
+:::
+::::
+
+**3 · Handle preflight before routing ordinary requests.**
+
+```js part=build-web-security-cors-csrf-xss-injection-web-security-lab-mjs
+const server = http.createServer((req, res) => {
+  applySecurityHeaders(res);
+  const corsAllowed = applyCors(req, res);
+
+  if (req.method === 'OPTIONS') {
+    res.statusCode = corsAllowed ? 204 : 403;
+    res.end();
+    return;
+  }
+
+  if (req.url === '/api/v1/echo' && req.method === 'GET') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  res.statusCode = 404;
+  res.end('Not Found');
+});
+```
+
+A preflight asks about a future request and carries no application payload here. Inspect the early return. Unknown paths still need a response so the test client cannot wait indefinitely.
+
+**4 · Start a local server and establish a trusted preflight control.**
+
+```js part=build-web-security-cors-csrf-xss-injection-web-security-lab-mjs
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const baseUrl = `http://127.0.0.1:${port}`;
+
+try {
+  // 1. Trusted origin preflight succeeds with exact allowlist match
+  const goodPreflight = await fetch(`${baseUrl}/api/v1/echo`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://app.docuflow.example',
+      'Access-Control-Request-Method': 'POST',
+    },
+  });
+  assert.equal(goodPreflight.status, 204);
+  assert.equal(
+    goodPreflight.headers.get('access-control-allow-origin'),
+    'https://app.docuflow.example'
+  );
+  assert.equal(goodPreflight.headers.get('vary'), 'Origin');
+  console.log('1. Trusted Origin preflight allowed with Vary: Origin.');
+```
+
+The Node client exposes raw headers without enforcing browser policy. Verify the allow-origin value and permitted methods. A successful status alone cannot establish a browser would permit the request.
+
+::::exercise{id="build-web-security-cors-csrf-xss-injection-web-security-lab-mjs-5" type="testing-challenge" title="Reject a misleading origin"}
+
+Continue `web-security-lab.mjs` at the current insertion point. Issue OPTIONS to /api/v1/echo with Origin https://app.docuflow.example.evil.test and Access-Control-Request-Method POST. Require 403 and no cross-origin allowance.
+
+:::hint
+Compare the entire origin with the previous request, including the hostname suffix.
+:::
+
+:::hint
+Read access-control-allow-origin from the response Headers. Missing entries return null.
+:::
+
+:::solution
+```js part=build-web-security-cors-csrf-xss-injection-web-security-lab-mjs
+  // 2. Lookalike attacker origin is rejected (no reflection!)
+  const evilPreflight = await fetch(`${baseUrl}/api/v1/echo`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://app.docuflow.example.evil.test',
+      'Access-Control-Request-Method': 'POST',
+    },
+  });
+  assert.equal(evilPreflight.status, 403);
+  assert.equal(evilPreflight.headers.get('access-control-allow-origin'), null);
+  console.log('2. Lookalike Origin (app.docuflow.example.evil.test) blocked.');
+```
+
+A prefix comparison would accept both names. The negative assertion makes accidental reflection visible. Real browsers may withhold the result from script, which is why this test inspects the response directly.
+:::
+::::
+
+**6 · Inspect response headers and encoded values separately before closing.**
+
+```js part=build-web-security-cors-csrf-xss-injection-web-security-lab-mjs
+  // 3. Verify baseline security headers on JSON response
+  const apiRes = await fetch(`${baseUrl}/api/v1/echo`, {
+    headers: { Origin: 'https://app.docuflow.example' },
+  });
+  assert.equal(apiRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(
+    apiRes.headers.get('content-security-policy'),
+    "default-src 'none'; frame-ancestors 'none'"
+  );
+  console.log('3. nosniff and strict CSP verified on API response.');
+
+  // 4. Verify HTML escaping neutralizes stored XSS payload
+  const xssPayload = '<img src=x onerror="alert(\'xss\')">';
+  const safeHtml = escapeHtml(xssPayload);
+  assert.equal(safeHtml.includes('<img'), false);
+  console.log('4. Escaped XSS payload safely:', safeHtml);
+} finally {
+  server.close();
+}
+```
+
+An encoding bug can remain even when CSP is present. Verify both assertions and make sure cleanup runs on failure. This experiment does not replace server-side authorization or CSRF checks.
+
+::::complete-implementation{id="build-web-security-cors-csrf-xss-injection-web-security-lab-mjs" file="web-security-lab.mjs" title="web-security-lab.mjs" assembled="true"}
 ```js
 import http from 'node:http';
 import assert from 'node:assert/strict';
@@ -213,7 +384,6 @@ function applyCors(req, res) {
   }
   return false;
 }
-
 function escapeHtml(untrusted) {
   return String(untrusted)
     .replaceAll('&', '&amp;')
@@ -222,7 +392,6 @@ function escapeHtml(untrusted) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
-
 const server = http.createServer((req, res) => {
   applySecurityHeaders(res);
   const corsAllowed = applyCors(req, res);
@@ -243,7 +412,6 @@ const server = http.createServer((req, res) => {
   res.statusCode = 404;
   res.end('Not Found');
 });
-
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -264,7 +432,6 @@ try {
   );
   assert.equal(goodPreflight.headers.get('vary'), 'Origin');
   console.log('1. Trusted Origin preflight allowed with Vary: Origin.');
-
   // 2. Lookalike attacker origin is rejected (no reflection!)
   const evilPreflight = await fetch(`${baseUrl}/api/v1/echo`, {
     method: 'OPTIONS',
@@ -276,7 +443,6 @@ try {
   assert.equal(evilPreflight.status, 403);
   assert.equal(evilPreflight.headers.get('access-control-allow-origin'), null);
   console.log('2. Lookalike Origin (app.docuflow.example.evil.test) blocked.');
-
   // 3. Verify baseline security headers on JSON response
   const apiRes = await fetch(`${baseUrl}/api/v1/echo`, {
     headers: { Origin: 'https://app.docuflow.example' },
@@ -297,6 +463,7 @@ try {
   server.close();
 }
 ```
+::::
 
 **Command:**
 

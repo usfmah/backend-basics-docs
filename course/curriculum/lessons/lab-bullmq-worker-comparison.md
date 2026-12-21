@@ -213,6 +213,175 @@ export interface ExtractJobResult {
 
 Create `labs/bullmq-worker/src/worker.ts`:
 
+**Build `labs/bullmq-worker/src/types.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · labs/bullmq-worker/src/worker.ts.** Add this immediately after the preceding part in `labs/bullmq-worker/src/types.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0216
+// labs/bullmq-worker/src/worker.ts
+import { Job, QueueEvents, UnrecoverableError, Worker } from 'bullmq';
+import { createWorkerConnectionOptions } from './connection.js';
+import {
+  INGESTION_QUEUE_NAME,
+  type ExtractJobData,
+  type ExtractJobResult,
+} from './types.js';
+
+export async function processExtractionJob(
+  job: Job<ExtractJobData, ExtractJobResult>,
+): Promise<ExtractJobResult> {
+  const { documentId, workspaceId, mimeType, simulation = 'normal' } = job.data;
+
+  // Report live progress visible to QueueEvents listeners
+  await job.updateProgress(10);
+
+  if (simulation === 'poison-corrupt-pdf') {
+    // UnrecoverableError bypasses remaining retry attempts immediately -> straight to failed (DLQ)
+    throw new UnrecoverableError(
+      `PDF_CORRUPTED: Document ${documentId} failed magic-byte/xref validation`,
+    );
+  }
+
+  if (simulation === 'transient-once' && job.attemptsMade === 0) {
+    // Ordinary Error triggers BullMQ exponential backoff retry
+    throw new Error(`S3_503_SLOWDOWN: Temporary throttle reading ${job.data.objectKey}`);
+  }
+
+```
+
+**Check this part.** labs/bullmq-worker/src/worker.ts import { Job, QueueEvents, UnrecoverableError, Worker } from 'bullmq'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-bullmq-worker-comparison-0216-practice-1" type="testing-challenge" title="Verify the failure boundary in types.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/bullmq-worker/src/types.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · Simulate bounded async I/O + extraction latency.** Add this immediately after the preceding part in `labs/bullmq-worker/src/types.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0216
+  // Simulate bounded async I/O + extraction latency
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await job.updateProgress(100);
+
+  return {
+    documentId,
+    pageCount: mimeType === 'application/pdf' ? 4 : 1,
+    characterCount: 1_840,
+    extractedAt: new Date().toISOString(),
+  };
+}
+
+export function startIngestionWorker(queueName = INGESTION_QUEUE_NAME) {
+  const worker = new Worker<ExtractJobData, ExtractJobResult>(
+    queueName,
+    processExtractionJob,
+    {
+      connection: createWorkerConnectionOptions(),
+      concurrency: 4,
+      lockDuration: 15_000,    // 15s lock lease, automatically renewed every 7.5s
+      stalledInterval: 10_000, // Check active list for expired locks every 10s
+      maxStalledCount: 1,      // Fail job permanently if it stalls more than once
+    },
+  );
+
+  const events = new QueueEvents(queueName, {
+    connection: createWorkerConnectionOptions(),
+  });
+
+```
+
+**Check this part.** Simulate bounded async I/O + extraction latency await new Promise((resolve) => setTimeout(resolve, 50)); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · worker.on('completed', (job, result) => {.** Add this immediately after the preceding part in `labs/bullmq-worker/src/types.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0216
+  worker.on('completed', (job, result) => {
+    console.log(
+      JSON.stringify({
+        event: 'job_completed',
+        jobId: job.id,
+        documentId: result.documentId,
+        attemptsMade: job.attemptsMade + 1,
+        pageCount: result.pageCount,
+      }),
+    );
+  });
+
+  worker.on('failed', (job, err) => {
+    console.warn(
+      JSON.stringify({
+        event: 'job_failed',
+        jobId: job?.id,
+        documentId: job?.data.documentId,
+        attemptsMade: job?.attemptsMade,
+        maxAttempts: job?.opts.attempts,
+        error: err.message,
+      }),
+    );
+  });
+
+  worker.on('stalled', (jobId) => {
+    console.error(JSON.stringify({ event: 'job_stalled', jobId }));
+  });
+
+```
+
+**Check this part.** worker.on('completed', (job, result) => { documentId: result.documentId, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · worker.on('error', (err) => {.** Add this immediately after the preceding part in `labs/bullmq-worker/src/types.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0216
+  worker.on('error', (err) => {
+    console.error(JSON.stringify({ event: 'worker_redis_error', error: err.message }));
+  });
+
+  return { worker, events };
+}
+
+// Execute standalone CLI process when invoked directly via `npm run worker`
+const isEntrypoint = process.argv[1]?.endsWith('worker.ts') || process.argv[1]?.endsWith('worker.js');
+if (isEntrypoint) {
+  const { worker, events } = startIngestionWorker();
+  console.log(`BullMQ worker listening on queue "${INGESTION_QUEUE_NAME}" (concurrency=4)...`);
+
+  const shutdown = async (signal: string) => {
+    console.log(`\nReceived ${signal}: draining active BullMQ jobs...`);
+    // worker.close() stops fetching new jobs and waits for in-flight jobs to finish!
+    await worker.close();
+    await events.close();
+    console.log('BullMQ worker shut down cleanly.');
+    process.exit(0);
+  };
+
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+}
+```
+
+**Check this part.** worker.on('error', (err) => { console.error(JSON.stringify({ event: 'worker_redis_error', error: err.message })); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-bullmq-worker-comparison-0216" file="labs/bullmq-worker/src/types.ts" title="Complete types.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```ts
 // labs/bullmq-worker/src/worker.ts
 import { Job, QueueEvents, UnrecoverableError, Worker } from 'bullmq';
@@ -327,12 +496,122 @@ if (isEntrypoint) {
   process.once('SIGINT', () => void shutdown('SIGINT'));
 }
 ```
-
+::::
 ---
 
 ## Step 4: Build the Producer and DLQ Inspector CLI
 
 Create `labs/bullmq-worker/src/producer.ts`:
+
+**Build `labs/bullmq-worker/src/producer.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 3 · labs/bullmq-worker/src/producer.ts.** Add this immediately after the preceding part in `labs/bullmq-worker/src/producer.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0337
+// labs/bullmq-worker/src/producer.ts
+import { Queue } from 'bullmq';
+import { createProducerConnectionOptions } from './connection.js';
+import { INGESTION_QUEUE_NAME, type ExtractJobData } from './types.js';
+
+export function createIngestionQueue(queueName = INGESTION_QUEUE_NAME) {
+  return new Queue<ExtractJobData>(queueName, {
+    connection: createProducerConnectionOptions(),
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: {
+        type: 'exponential',
+        delay: 500, // 500ms -> 1000ms -> 2000ms
+      },
+      // Mandatory in production: bound Redis memory usage!
+      removeOnComplete: { age: 3600, count: 1000 },
+      removeOnFail: { age: 7 * 24 * 3600, count: 5000 },
+    },
+  });
+}
+
+```
+
+**Check this part.** labs/bullmq-worker/src/producer.ts import { Queue } from 'bullmq'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-bullmq-worker-comparison-0337-practice-1" type="testing-challenge" title="Verify the failure boundary in producer.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/bullmq-worker/src/producer.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 3 · const isEntrypoint = process.argv[1]?.endsWith('producer.ts') || process.argv[1]?.endsWith('producer.js');.** Add this immediately after the preceding part in `labs/bullmq-worker/src/producer.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0337
+const isEntrypoint = process.argv[1]?.endsWith('producer.ts') || process.argv[1]?.endsWith('producer.js');
+if (isEntrypoint) {
+  const queue = createIngestionQueue();
+  try {
+    const batch: ExtractJobData[] = [
+      {
+        documentId: 'doc_clean_pdf',
+        workspaceId: 'ws_acme',
+        objectKey: 'workspaces/ws_acme/doc_clean_pdf',
+        mimeType: 'application/pdf',
+        simulation: 'normal',
+      },
+      {
+        documentId: 'doc_flaky_s3',
+        workspaceId: 'ws_acme',
+        objectKey: 'workspaces/ws_acme/doc_flaky_s3',
+        mimeType: 'text/plain',
+        simulation: 'transient-once',
+      },
+      {
+        documentId: 'doc_poison_pdf',
+        workspaceId: 'ws_acme',
+        objectKey: 'workspaces/ws_acme/doc_poison_pdf',
+        mimeType: 'application/pdf',
+        simulation: 'poison-corrupt-pdf',
+      },
+    ];
+
+```
+
+**Check this part.** const isEntrypoint = process.argv[1]?.endsWith('producer.ts') || process.argv[1]?.endsWith('producer.js'); const queue = createIngestionQueue(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 3 · for (const payload of batch) {.** Add this immediately after the preceding part in `labs/bullmq-worker/src/producer.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0337
+    for (const payload of batch) {
+      // Setting jobId prevents duplicate enqueues while a job with the same ID is still in Redis
+      const job = await queue.add('extract-document', payload, {
+        jobId: `extract:${payload.workspaceId}:${payload.documentId}`,
+      });
+      console.log(`Enqueued job ${job.id} (${payload.simulation})`);
+    }
+  } finally {
+    await queue.close();
+  }
+}
+```
+
+**Check this part.** for (const payload of batch) { Setting jobId prevents duplicate enqueues while a job with the same ID is still in Redis Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-bullmq-worker-comparison-0337" file="labs/bullmq-worker/src/producer.ts" title="Complete producer.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // labs/bullmq-worker/src/producer.ts
@@ -396,7 +675,7 @@ if (isEntrypoint) {
   }
 }
 ```
-
+::::
 Create `labs/bullmq-worker/src/inspect-dlq.ts`:
 
 ```ts
@@ -453,6 +732,140 @@ Observe Terminal 1: `doc_clean_pdf` completes in ~50 ms; `doc_flaky_s3` fails at
 ## Step 5: Automated Vitest Integration Suite
 
 Create `labs/bullmq-worker/test/bullmq-worker.spec.ts`:
+
+**Build `labs/bullmq-worker/test/bullmq-worker.spec.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 3 · labs/bullmq-worker/test/bullmq-worker.spec.ts.** Add this immediately after the preceding part in `labs/bullmq-worker/test/bullmq-worker.spec.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0457
+// labs/bullmq-worker/test/bullmq-worker.spec.ts
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Queue, QueueEvents, Worker } from 'bullmq';
+import { createIngestionQueue } from '../src/producer.js';
+import { startIngestionWorker } from '../src/worker.js';
+import type { ExtractJobData, ExtractJobResult } from '../src/types.js';
+
+describe('Standalone Lab: BullMQ + Redis 7 Worker Pipeline', () => {
+  const queueName = `lab-test-${randomUUID().slice(0, 8)}`;
+  let queue: Queue<ExtractJobData>;
+  let worker: Worker<ExtractJobData, ExtractJobResult>;
+  let events: QueueEvents;
+
+  beforeAll(async () => {
+    queue = createIngestionQueue(queueName);
+    const started = startIngestionWorker(queueName);
+    worker = started.worker;
+    events = started.events;
+    await events.waitUntilReady();
+  });
+
+  afterAll(async () => {
+    await worker.close();
+    await events.close();
+    await queue.obliterate({ force: true });
+    await queue.close();
+  });
+
+```
+
+**Check this part.** labs/bullmq-worker/test/bullmq-worker.spec.ts import { randomUUID } from 'node:crypto'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-bullmq-worker-comparison-0457-practice-1" type="testing-challenge" title="Verify the failure boundary in bullmq-worker.spec.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/bullmq-worker/test/bullmq-worker.spec.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 3 · it('processes a normal PDF job and returns structured metadata', async () => {.** Add this immediately after the preceding part in `labs/bullmq-worker/test/bullmq-worker.spec.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0457
+  it('processes a normal PDF job and returns structured metadata', async () => {
+    const job = await queue.add('extract', {
+      documentId: 'doc_1',
+      workspaceId: 'ws_test',
+      objectKey: 'workspaces/ws_test/doc_1',
+      mimeType: 'application/pdf',
+      simulation: 'normal',
+    });
+
+    const result = await job.waitUntilFinished(events, 5_000);
+    expect(result.documentId).toBe('doc_1');
+    expect(result.pageCount).toBe(4);
+  });
+
+  it('automatically retries transient errors with exponential backoff and succeeds', async () => {
+    const job = await queue.add(
+      'extract',
+      {
+        documentId: 'doc_2',
+        workspaceId: 'ws_test',
+        objectKey: 'workspaces/ws_test/doc_2',
+        mimeType: 'text/plain',
+        simulation: 'transient-once',
+      },
+      { attempts: 3, backoff: { type: 'exponential', delay: 100 } },
+    );
+
+    const result = await job.waitUntilFinished(events, 5_000);
+    expect(result.documentId).toBe('doc_2');
+
+```
+
+**Check this part.** it('processes a normal PDF job and returns structured metadata', async () => { const job = await queue.add('extract', { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 3 · const refreshed = await queue.getJob(job.id!);.** Add this immediately after the preceding part in `labs/bullmq-worker/test/bullmq-worker.spec.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-bullmq-worker-comparison-0457
+    const refreshed = await queue.getJob(job.id!);
+    expect(refreshed?.attemptsMade).toBe(2);
+  });
+
+  it('quarantines UnrecoverableError poison pills in failed set on attempt 1', async () => {
+    const job = await queue.add(
+      'extract',
+      {
+        documentId: 'doc_poison',
+        workspaceId: 'ws_test',
+        objectKey: 'workspaces/ws_test/doc_poison',
+        mimeType: 'application/pdf',
+        simulation: 'poison-corrupt-pdf',
+      },
+      { attempts: 3, backoff: { type: 'exponential', delay: 100 } },
+    );
+
+    await expect(job.waitUntilFinished(events, 5_000)).rejects.toThrow(/PDF_CORRUPTED/);
+
+    const failed = await queue.getFailed(0, 10);
+    const match = failed.find((f) => f.id === job.id);
+    expect(match).toBeDefined();
+    expect(match?.attemptsMade).toBe(1); // Bypassed attempts 2 & 3 immediately
+  });
+});
+```
+
+**Check this part.** const refreshed = await queue.getJob(job.id!); expect(refreshed?.attemptsMade).toBe(2); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-bullmq-worker-comparison-0457" file="labs/bullmq-worker/test/bullmq-worker.spec.ts" title="Complete bullmq-worker.spec.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // labs/bullmq-worker/test/bullmq-worker.spec.ts
@@ -540,7 +953,7 @@ describe('Standalone Lab: BullMQ + Redis 7 Worker Pipeline', () => {
   });
 });
 ```
-
+::::
 Run the test suite:
 
 ```bash

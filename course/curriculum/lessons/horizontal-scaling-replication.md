@@ -135,6 +135,218 @@ Let's write a zero-dependency Node.js 24 experiment that compares **naive `hash(
 **Dependencies**: Node.js 24 built-ins only (`node:crypto`)
 **Run command**: `node scaling-lb-lab.mjs`
 
+**Build `horizontal-scaling-replication-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · scaling-lb-lab.mjs.** Add this immediately after the preceding part in `horizontal-scaling-replication-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-horizontal-scaling-replication-0138
+// scaling-lb-lab.mjs
+import { createHash } from 'node:crypto';
+
+function hash32(input) {
+  const buf = createHash('sha256').update(input).digest();
+  return buf.readUInt32BE(0);
+}
+
+// --- 1. Consistent Hash Ring with Virtual Nodes ---
+class ConsistentHashRing {
+  constructor(nodes, virtualNodesPerServer = 100) {
+    this.vnodes = virtualNodesPerServer;
+    this.ring = []; // Sorted array of { hash, node }
+    for (const node of nodes) this.addNode(node);
+  }
+
+  addNode(node) {
+    for (let i = 0; i < this.vnodes; i++) {
+      this.ring.push({ hash: hash32(`${node}#vnode-${i}`), node });
+    }
+    this.ring.sort((a, b) => a.hash - b.hash);
+  }
+
+  removeNode(node) {
+    this.ring = this.ring.filter((entry) => entry.node !== node);
+  }
+
+```
+
+**Check this part.** import { createHash } from 'node:crypto'; const buf = createHash('sha256').update(input).digest(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-horizontal-scaling-replication-0138-practice-1" type="testing-challenge" title="Verify the failure boundary in horizontal-scaling-replication-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `horizontal-scaling-replication-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · getNode(key) {.** Add this immediately after the preceding part in `horizontal-scaling-replication-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-horizontal-scaling-replication-0138
+  getNode(key) {
+    if (this.ring.length === 0) throw new Error('Ring is empty');
+    const h = hash32(key);
+    // Binary search for first ring point >= h
+    let lo = 0;
+    let hi = this.ring.length - 1;
+    let ans = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.ring[mid].hash >= h) {
+        ans = mid;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    return this.ring[ans].node;
+  }
+}
+
+// Compare key movement when scaling from 4 nodes -> 3 nodes (1 server crashes)
+const initialNodes = ['api-1', 'api-2', 'api-3', 'api-4'];
+const afterNodes = ['api-1', 'api-2', 'api-3'];
+const keys = Array.from({ length: 10000 }, (_, i) => `ws_${i}`);
+
+```
+
+**Check this part.** if (this.ring.length === 0) throw new Error('Ring is empty'); Binary search for first ring point >= h Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · let moduloMoved = 0;.** Add this immediately after the preceding part in `horizontal-scaling-replication-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-horizontal-scaling-replication-0138
+let moduloMoved = 0;
+for (const k of keys) {
+  const before = initialNodes[hash32(k) % initialNodes.length];
+  const after = afterNodes[hash32(k) % afterNodes.length];
+  if (before !== after) moduloMoved++;
+}
+
+const ring = new ConsistentHashRing(initialNodes, 120);
+const beforeMap = new Map(keys.map((k) => [k, ring.getNode(k)]));
+ring.removeNode('api-4');
+let consistentMoved = 0;
+const dist = new Map(afterNodes.map((n) => [n, 0]));
+for (const k of keys) {
+  const now = ring.getNode(k);
+  dist.set(now, dist.get(now) + 1);
+  if (now !== beforeMap.get(k)) consistentMoved++;
+}
+
+console.log('=== Key Remapping When 1 of 4 Nodes Fails (10,000 keys) ===');
+console.log(`Naive hash(key) % N moved : ${moduloMoved} keys (${((moduloMoved / keys.length) * 100).toFixed(1)}%)`);
+console.log(`Consistent hashing moved  : ${consistentMoved} keys (${((consistentMoved / keys.length) * 100).toFixed(1)}%) — theoretical ideal: 25.0%`);
+console.log('Post-failure key balance  :', Object.fromEntries(dist));
+
+```
+
+**Check this part.** const before = initialNodes[hash32(k) % initialNodes.length]; const after = afterNodes[hash32(k) % afterNodes.length]; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-horizontal-scaling-replication-0138-practice-2" type="testing-challenge" title="Verify the failure boundary in horizontal-scaling-replication-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `horizontal-scaling-replication-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · - 2. Round-Robin vs Least-Connections Simulation with 1 Slow Backend ---.** Add this immediately after the preceding part in `horizontal-scaling-replication-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-horizontal-scaling-replication-0138
+// --- 2. Round-Robin vs Least-Connections Simulation with 1 Slow Backend ---
+function simulateBalancing(strategy) {
+  // api-3 is experiencing a GC/DB slowdown (4x slower than siblings)
+  const backends = [
+    { name: 'api-1', baseMs: 10, active: 0, completed: 0, maxActive: 0 },
+    { name: 'api-2', baseMs: 10, active: 0, completed: 0, maxActive: 0 },
+    { name: 'api-3-slow', baseMs: 40, active: 0, completed: 0, maxActive: 0 },
+  ];
+
+  // Discrete-event simulation of 300 requests arriving every 4ms
+  let rrIdx = 0;
+  const finishTimes = []; // { time, backend }
+
+  for (let i = 0; i < 300; i++) {
+    const now = i * 4;
+    // Complete any requests finished by `now`
+    for (let j = finishTimes.length - 1; j >= 0; j--) {
+      if (finishTimes[j].time <= now) {
+        finishTimes[j].backend.active--;
+        finishTimes[j].backend.completed++;
+        finishTimes.splice(j, 1);
+      }
+    }
+
+    let chosen;
+    if (strategy === 'round-robin') {
+      chosen = backends[rrIdx++ % backends.length];
+    } else {
+      chosen = backends.reduce((best, b) => (b.active < best.active ? b : best), backends[0]);
+    }
+
+```
+
+**Check this part.** - 2. Round-Robin vs Least-Connections Simulation with 1 Slow Backend --- function simulateBalancing(strategy) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · chosen.active++;.** Add this immediately after the preceding part in `horizontal-scaling-replication-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-horizontal-scaling-replication-0138
+    chosen.active++;
+    if (chosen.active > chosen.maxActive) chosen.maxActive = chosen.active;
+    finishTimes.push({ time: now + chosen.baseMs, backend: chosen });
+  }
+
+  for (const ev of finishTimes) {
+    ev.backend.active--;
+    ev.backend.completed++;
+  }
+
+  console.log(`\n=== ${strategy.toUpperCase()} (api-3 is 4x slower) ===`);
+  for (const b of backends) {
+    console.log(`  ${b.name.padEnd(11)} -> handled=${String(b.completed).padStart(3)} reqs, peakInFlight=${b.maxActive}`);
+  }
+}
+
+simulateBalancing('round-robin');
+simulateBalancing('least-connections');
+```
+
+**Check this part.** if (chosen.active > chosen.maxActive) chosen.maxActive = chosen.active; finishTimes.push({ time: now + chosen.baseMs, backend: chosen }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-horizontal-scaling-replication-0138" file="horizontal-scaling-replication-lab.mjs" title="Complete horizontal-scaling-replication-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // scaling-lb-lab.mjs
 import { createHash } from 'node:crypto';
@@ -261,7 +473,7 @@ function simulateBalancing(strategy) {
 simulateBalancing('round-robin');
 simulateBalancing('least-connections');
 ```
-
+::::
 **Expected output**:
 
 ```text

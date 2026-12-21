@@ -250,6 +250,129 @@ api.yourdomain.com {
 
 Notice how clean production Compose is when PostgreSQL and S3 are managed off-host:
 
+**Build `/opt/docuflow/compose.deploy.yaml` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 3 · /opt/docuflow/compose.deploy.yaml.** Add this immediately after the preceding part in `/opt/docuflow/compose.deploy.yaml`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-production-deployment-0253
+# /opt/docuflow/compose.deploy.yaml
+services:
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 192M
+    networks:
+      - internal
+
+```
+
+**Check this part.** /opt/docuflow/compose.deploy.yaml command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--save", ""] Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-production-deployment-0253-practice-1" type="testing-challenge" title="Verify the failure boundary in compose.deploy.yaml"}
+**Your task.** Trace one success and one failure through the unit you just added to `/opt/docuflow/compose.deploy.yaml`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 3 · image: ${DOCUFLOW_IMAGE:?DOCUFLOW_IMAGE must be pinned to a commit SHA tag}.** Add this immediately after the preceding part in `/opt/docuflow/compose.deploy.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-production-deployment-0253
+  api:
+    image: ${DOCUFLOW_IMAGE:?DOCUFLOW_IMAGE must be pinned to a commit SHA tag}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - /etc/docuflow/prod.env
+    volumes:
+      - /etc/docuflow/pg-ca.crt:/etc/docuflow/pg-ca.crt:ro
+    depends_on:
+      cache:
+        condition: service_healthy
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      - internal
+
+```
+
+**Check this part.** image: ${DOCUFLOW_IMAGE:?DOCUFLOW_IMAGE must be pinned to a commit SHA tag} - /etc/docuflow/pg-ca.crt:/etc/docuflow/pg-ca.crt:ro Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 3 · image: caddy:2.9-alpine.** Add this immediately after the preceding part in `/opt/docuflow/compose.deploy.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-production-deployment-0253
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - /opt/docuflow/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    networks:
+      - internal
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge
+```
+
+**Check this part.** - /opt/docuflow/Caddyfile:/etc/caddy/Caddyfile:ro condition: service_healthy Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-production-deployment-0253" file="/opt/docuflow/compose.deploy.yaml" title="Complete compose.deploy.yaml reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```yaml
 # /opt/docuflow/compose.deploy.yaml
 services:
@@ -325,7 +448,7 @@ networks:
   internal:
     driver: bridge
 ```
-
+::::
 ---
 
 ## Step 6: Execute Safe Deployment (Pull -> Migrate -> Start -> Verify)
@@ -415,6 +538,30 @@ Finally, verify one complete end-to-end intake flow against `https://api.yourdom
 - [ ] External `curl https://api.yourdomain.com/health/ready` returns `200 OK` over HTTP/2 + TLS 1.3, and a full authenticated PDF upload -> ingest -> search -> signed download succeeds end-to-end.
 
 ---
+
+::::exercise{id="ex-m11-public-readiness" type="your-turn" title="Before routing public traffic, design one release check that distinguishes process liveness from dependency readiness and prevents a half-migrated instance from receiving writes."}
+**Your task.** Liveness should not flap because PostgreSQL is briefly unavailable. Readiness should reflect required dependencies and schema compatibility.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+Keep liveness tied to the process event loop and local ability to serve, so a transient database outage does not trigger restart loops. Make readiness check PostgreSQL and the required schema version; it should return a non-success status until both pass. Before shifting traffic, deploy one instance, run the readiness probe and a read-only request, then confirm the instance becomes ready only after migrations finish. The limitation is that a successful point-in-time check cannot guarantee the dependency stays healthy after traffic is routed.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
 
 ## References and Further Reading
 

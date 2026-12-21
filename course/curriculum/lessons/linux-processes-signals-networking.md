@@ -224,6 +224,93 @@ When you deploy a Node.js backend directly on a Linux VM (or supervise Docker Co
 
 Below is a hardened `systemd` unit file at `/etc/systemd/system/docuflow.service`:
 
+**Build `linux-processes-signals-networking-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · Description=DocuFlow Backend API and Worker.** Add this immediately after the preceding part in `linux-processes-signals-networking-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```text part=guided-linux-processes-signals-networking-0227
+[Unit]
+Description=DocuFlow Backend API and Worker
+Documentation=https://docuflow.internal/runbooks/service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=docuflow
+Group=docuflow
+WorkingDirectory=/opt/docuflow
+EnvironmentFile=/etc/docuflow/docuflow.env
+ExecStart=/usr/bin/node /opt/docuflow/dist/main.js
+
+# Graceful shutdown: send SIGTERM, wait up to 30s before escalating to SIGKILL
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Automatic crash recovery with rate-limiting to avoid tight crash loops
+Restart=on-failure
+RestartSec=3s
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+# Resource limits: prevent FD exhaustion and OOM killing the whole host
+LimitNOFILE=65536
+MemoryHigh=768M
+MemoryMax=1G
+
+```
+
+**Check this part.** Description=DocuFlow Backend API and Worker Documentation=https://docuflow.internal/runbooks/service Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-linux-processes-signals-networking-0227-practice-1" type="testing-challenge" title="Verify the failure boundary in linux-processes-signals-networking-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `linux-processes-signals-networking-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · Kernel-level filesystem & privilege hardening.** Add this immediately after the preceding part in `linux-processes-signals-networking-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```text part=guided-linux-processes-signals-networking-0227
+# Kernel-level filesystem & privilege hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/tmp/docuflow
+
+# Route stdout/stderr directly to systemd journal
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=docuflow
+
+[Install]
+WantedBy=multi-user.target
+```
+
+**Check this part.** Kernel-level filesystem & privilege hardening ReadWritePaths=/var/tmp/docuflow Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-linux-processes-signals-networking-0227" file="linux-processes-signals-networking-lab.mjs" title="Complete linux-processes-signals-networking-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```text
 [Unit]
 Description=DocuFlow Backend API and Worker
@@ -270,7 +357,7 @@ SyslogIdentifier=docuflow
 [Install]
 WantedBy=multi-user.target
 ```
-
+::::
 Let's examine the most important directives:
 
 - **`After=network-online.target`**: Waits until host networking interfaces are actually configured before starting DocuFlow (otherwise early DNS lookups for Managed PostgreSQL fail on reboot).
@@ -297,6 +384,212 @@ Let's prove how Linux PIDs, POSIX signals, and file descriptors behave in real t
 - **Filename**: `linux-signals-fd-lab.mjs`
 - **Dependencies**: Node.js 24 built-ins only (`node:http`, `node:fs`, `node:process`)
 - **Command**: `node linux-signals-fd-lab.mjs`
+
+**Build `linux-processes-signals-networking-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · linux-signals-fd-lab.mjs.** Add this immediately after the preceding part in `linux-processes-signals-networking-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-linux-processes-signals-networking-0301
+// linux-signals-fd-lab.mjs
+import http from 'node:http';
+import fs from 'node:fs';
+import process from 'node:process';
+
+const PORT = Number(process.env.PORT ?? 4084);
+let isShuttingDown = false;
+let inFlightRequests = 0;
+
+function countOpenFds() {
+  // On Linux, /proc/self/fd lists every open file descriptor for this PID.
+  if (fs.existsSync('/proc/self/fd')) {
+    return fs.readdirSync('/proc/self/fd').length;
+  }
+  return null;
+}
+
+const server = http.createServer((req, res) => {
+  if (req.url === '/health/ready') {
+    if (isShuttingDown) {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'draining', inFlightRequests }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ status: 'ready', pid: process.pid, openFds: countOpenFds() }));
+    return;
+  }
+
+```
+
+**Check this part.** import http from 'node:http'; import fs from 'node:fs'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-linux-processes-signals-networking-0301-practice-1" type="testing-challenge" title="Verify the failure boundary in linux-processes-signals-networking-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `linux-processes-signals-networking-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · if (req.url === '/slow') {.** Add this immediately after the preceding part in `linux-processes-signals-networking-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-linux-processes-signals-networking-0301
+  if (req.url === '/slow') {
+    inFlightRequests += 1;
+    console.log(
+      JSON.stringify({
+        event: 'request_start',
+        path: '/slow',
+        inFlightRequests,
+        openFds: countOpenFds(),
+      }),
+    );
+
+    const timer = setTimeout(() => {
+      inFlightRequests -= 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, finishedDuringShutdown: isShuttingDown }));
+    }, 3000);
+
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        clearTimeout(timer);
+        inFlightRequests -= 1;
+      }
+    });
+    return;
+  }
+
+  res.writeHead(404, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ error: 'Not Found' }));
+});
+
+```
+
+**Check this part.** if (req.url === '/slow') { const timer = setTimeout(() => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · Prevent hung keep-alive connections from stalling shutdown indefinitely.** Add this immediately after the preceding part in `linux-processes-signals-networking-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-linux-processes-signals-networking-0301
+// Prevent hung keep-alive connections from stalling shutdown indefinitely
+server.keepAliveTimeout = 5000;
+server.headersTimeout = 6000;
+
+function initiateGracefulShutdown(signal) {
+  if (isShuttingDown) {
+    console.log(JSON.stringify({ event: 'signal_ignored_already_draining', signal }));
+    return;
+  }
+  isShuttingDown = true;
+
+  console.log(
+    JSON.stringify({
+      event: 'shutdown_started',
+      signal,
+      pid: process.pid,
+      ppid: process.ppid,
+      inFlightRequests,
+      openFds: countOpenFds(),
+    }),
+  );
+
+```
+
+**Check this part.** Prevent hung keep-alive connections from stalling shutdown indefinitely server.keepAliveTimeout = 5000; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-linux-processes-signals-networking-0301-practice-2" type="testing-challenge" title="Verify the failure boundary in linux-processes-signals-networking-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `linux-processes-signals-networking-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · Stop accepting new TCP connections and close idle keep-alive sockets.** Add this immediately after the preceding part in `linux-processes-signals-networking-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-linux-processes-signals-networking-0301
+  // Stop accepting new TCP connections and close idle keep-alive sockets
+  server.close((err) => {
+    console.log(
+      JSON.stringify({
+        event: 'shutdown_complete',
+        error: err ? err.message : null,
+        openFds: countOpenFds(),
+      }),
+    );
+    process.exit(err ? 1 : 0);
+  });
+
+  // Node.js 18.2+ closes idle keep-alive sockets immediately while preserving active requests
+  server.closeIdleConnections();
+
+  // Hard fallback timeout matching TimeoutStopSec safety margin
+  setTimeout(() => {
+    console.error(JSON.stringify({ event: 'shutdown_forced_timeout', inFlightRequests }));
+    server.closeAllConnections();
+    process.exit(1);
+  }, 10000).unref();
+}
+
+process.on('SIGTERM', () => initiateGracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => initiateGracefulShutdown('SIGINT'));
+
+```
+
+**Check this part.** Stop accepting new TCP connections and close idle keep-alive sockets event: 'shutdown_complete', Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · server.listen(PORT, '127.0.0.1', () => {.** Add this immediately after the preceding part in `linux-processes-signals-networking-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-linux-processes-signals-networking-0301
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(
+    JSON.stringify({
+      event: 'server_started',
+      pid: process.pid,
+      ppid: process.ppid,
+      address: `http://127.0.0.1:${PORT}`,
+      openFds: countOpenFds(),
+    }),
+  );
+});
+```
+
+**Check this part.** server.listen(PORT, '127.0.0.1', () => { address: `http://127.0.0.1:${PORT}`, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-linux-processes-signals-networking-0301" file="linux-processes-signals-networking-lab.mjs" title="Complete linux-processes-signals-networking-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```js
 // linux-signals-fd-lab.mjs
@@ -418,7 +711,7 @@ server.listen(PORT, '127.0.0.1', () => {
   );
 });
 ```
-
+::::
 ### Running and Observing the Experiment
 
 Open **Terminal 1** and start the server:

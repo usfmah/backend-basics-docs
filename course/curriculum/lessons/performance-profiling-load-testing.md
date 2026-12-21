@@ -134,6 +134,216 @@ Let's run a self-contained Node.js 24 benchmark against a local HTTP server with
 **Dependencies**: Node.js 24 built-ins only (`node:http`, `node:perf_hooks`)
 **Run command**: `node perf-percentiles-lab.mjs`
 
+**Build `performance-profiling-load-testing-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · perf-percentiles-lab.mjs.** Add this immediately after the preceding part in `performance-profiling-load-testing-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-performance-profiling-load-testing-0137
+// perf-percentiles-lab.mjs
+import http from 'node:http';
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
+
+// --- 1. Simulated Bounded Connection Pool (size = 4) ---
+class SemaphorePool {
+  constructor(maxConnections) {
+    this.max = maxConnections;
+    this.inUse = 0;
+    this.waitQueue = [];
+    this.maxQueueObserved = 0;
+  }
+
+```
+
+**Check this part.** import http from 'node:http'; import { monitorEventLoopDelay, performance } from 'node:perf_hooks'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-performance-profiling-load-testing-0137-practice-1" type="testing-challenge" title="Verify the failure boundary in performance-profiling-load-testing-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `performance-profiling-load-testing-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · async withConnection(fn) {.** Add this immediately after the preceding part in `performance-profiling-load-testing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-performance-profiling-load-testing-0137
+  async withConnection(fn) {
+    if (this.inUse >= this.max) {
+      await new Promise((resolve) => {
+        this.waitQueue.push(resolve);
+        if (this.waitQueue.length > this.maxQueueObserved) {
+          this.maxQueueObserved = this.waitQueue.length;
+        }
+      });
+    }
+    this.inUse++;
+    try {
+      return await fn();
+    } finally {
+      this.inUse--;
+      const next = this.waitQueue.shift();
+      if (next) next();
+    }
+  }
+}
+
+const pool = new SemaphorePool(4);
+let reqCounter = 0;
+
+const server = http.createServer(async (req, res) => {
+  const id = ++reqCounter;
+  const queryMs = id % 50 === 0 ? 180 : 20; // 2% slow-tail queries (180ms), 98% fast (20ms)
+
+```
+
+**Check this part.** async withConnection(fn) { if (this.inUse >= this.max) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · const waitStart = performance.now();.** Add this immediately after the preceding part in `performance-profiling-load-testing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-performance-profiling-load-testing-0137
+  const waitStart = performance.now();
+  await pool.withConnection(async () => {
+    const poolWaitMs = performance.now() - waitStart;
+    await new Promise((r) => setTimeout(r, queryMs));
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'X-Pool-Wait-Ms': poolWaitMs.toFixed(1),
+    });
+    res.end(JSON.stringify({ ok: true }));
+  });
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const targetUrl = `http://127.0.0.1:${port}/query`;
+
+// --- 2. Percentile Calculator ---
+function percentile(sorted, p) {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
+  return sorted[idx];
+}
+
+// --- 3. Open-Loop Constant-Arrival-Rate Load Generator (avoids coordinated omission) ---
+async function runOpenLoopStage(targetRps, durationMs = 2000) {
+  pool.maxQueueObserved = 0;
+  const elMonitor = monitorEventLoopDelay({ resolution: 10 });
+  elMonitor.enable();
+
+```
+
+**Check this part.** const waitStart = performance.now(); await pool.withConnection(async () => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-performance-profiling-load-testing-0137-practice-2" type="testing-challenge" title="Verify the failure boundary in performance-profiling-load-testing-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `performance-profiling-load-testing-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · const totalRequests = Math.floor((targetRps * durationMs) / 1000);.** Add this immediately after the preceding part in `performance-profiling-load-testing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-performance-profiling-load-testing-0137
+  const totalRequests = Math.floor((targetRps * durationMs) / 1000);
+  const intervalMs = 1000 / targetRps;
+  const startTime = performance.now();
+  const latencies = [];
+  const poolWaits = [];
+  const tasks = [];
+
+  for (let i = 0; i < totalRequests; i++) {
+    const scheduledAt = startTime + i * intervalMs;
+    const delay = scheduledAt - performance.now();
+    if (delay > 1) {
+      await new Promise((r) => setTimeout(r, delay));
+    }
+
+    // Measure latency from scheduledAt (captures queuing / coordinated omission honestly)
+    const task = fetch(targetUrl)
+      .then(async (res) => {
+        const pw = Number(res.headers.get('x-pool-wait-ms') ?? 0);
+        await res.text();
+        latencies.push(performance.now() - scheduledAt);
+        poolWaits.push(pw);
+      })
+      .catch(() => {});
+    tasks.push(task);
+  }
+
+  await Promise.all(tasks);
+  elMonitor.disable();
+
+```
+
+**Check this part.** const totalRequests = Math.floor((targetRps * durationMs) / 1000); const intervalMs = 1000 / targetRps; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · latencies.sort((a, b) => a - b);.** Add this immediately after the preceding part in `performance-profiling-load-testing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-performance-profiling-load-testing-0137
+  latencies.sort((a, b) => a - b);
+  const mean = latencies.reduce((s, v) => s + v, 0) / latencies.length;
+  const meanWait = poolWaits.reduce((s, v) => s + v, 0) / poolWaits.length;
+
+  console.log(
+    `Target ${String(targetRps).padStart(3)} RPS | ` +
+      `mean=${mean.toFixed(1).padStart(6)}ms | ` +
+      `p50=${percentile(latencies, 50).toFixed(1).padStart(6)}ms | ` +
+      `p95=${percentile(latencies, 95).toFixed(1).padStart(6)}ms | ` +
+      `p99=${percentile(latencies, 99).toFixed(1).padStart(6)}ms | ` +
+      `avgPoolWait=${meanWait.toFixed(1).padStart(5)}ms | ` +
+      `maxQueue=${String(pool.maxQueueObserved).padStart(3)} | ` +
+      `elLagP99=${(elMonitor.percentile(99) / 1e6).toFixed(1)}ms`,
+  );
+}
+
+console.log('Simulated server: 4 DB pool connections, 98% 20ms queries, 2% 180ms slow-tail queries');
+console.log('Theoretical pool saturation ceiling: ~170 RPS\n');
+
+for (const rps of [60, 140, 210]) {
+  await runOpenLoopStage(rps, 2000);
+}
+
+server.close();
+```
+
+**Check this part.** latencies.sort((a, b) => a - b); const mean = latencies.reduce((s, v) => s + v, 0) / latencies.length; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-performance-profiling-load-testing-0137" file="performance-profiling-load-testing-lab.mjs" title="Complete performance-profiling-load-testing-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // perf-percentiles-lab.mjs
 import http from 'node:http';
@@ -258,7 +468,7 @@ for (const rps of [60, 140, 210]) {
 
 server.close();
 ```
-
+::::
 **Expected output** (exact numbers vary slightly by machine timer jitter):
 
 ```text

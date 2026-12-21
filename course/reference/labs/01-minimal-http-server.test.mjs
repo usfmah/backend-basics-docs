@@ -42,6 +42,7 @@ describe('Lab 01: Minimal HTTP Server', () => {
   });
 
   afterEach(async () => {
+    server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   });
 

@@ -183,7 +183,11 @@ When accepting filter parameters like `?status=INDEXED` or sort parameters like 
 
 Save this file as `pagination-filtering-lab.mjs` (dependencies: Node.js 24 built-ins only):
 
-```js
+**Assembly guide for `pagination-filtering-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Parse the entire numeric query value before applying range checks.**
+
+```js part=build-versioning-pagination-filtering-pagination-filtering-lab-mjs
 // pagination-filtering-lab.mjs — Node.js 24 built-ins only
 import assert from 'node:assert/strict';
 
@@ -207,7 +211,24 @@ function parseStrictInt(raw, name, fallback, min, max) {
   }
   return value;
 }
+```
 
+Partial conversion can accept a numeric prefix followed by junk. Check omitted, zero and repeated values separately because they imply different client intentions.
+
+::::exercise{id="build-versioning-pagination-filtering-pagination-filtering-lab-mjs-2" type="your-turn" title="Distinguish omission from an invalid status"}
+
+Continue `pagination-filtering-lab.mjs` at the current insertion point. Implement parseStatus(raw). Return undefined only when absent. Otherwise require one string in VALID_STATUSES and throw on any other value.
+
+:::hint
+An empty string is still supplied input.
+:::
+
+:::hint
+Test typeof before Set.has. Return the original valid string.
+:::
+
+:::solution
+```js part=build-versioning-pagination-filtering-pagination-filtering-lab-mjs
 function parseStatus(raw) {
   if (raw === undefined) return undefined;
   if (typeof raw !== 'string' || !VALID_STATUSES.has(raw)) {
@@ -215,7 +236,15 @@ function parseStatus(raw) {
   }
   return raw;
 }
+```
 
+Try undefined, an empty string and a one-element array. Only omission can silently remove filtering. Rejecting invalid values avoids accidental broad queries.
+:::
+::::
+
+**3 · Prove invalid values fail and encode both components of a page boundary.**
+
+```js part=build-versioning-pagination-filtering-pagination-filtering-lab-mjs
 // Verify strict parser rejects every classic JS coercion trap
 for (const bad of ['1.1', '10px', '', ' ', '-1', '0', '101', 'NaN', '0x10', '1e2', ['10', '20']]) {
   assert.throws(() => parseStrictInt(bad, 'limit', 20, 1, 100));
@@ -239,7 +268,13 @@ function decodeCursor(token) {
   }
   return parsed;
 }
+```
 
+Decoding must recover the original timestamp and ID. Inspect a decoded token. Encoding makes a cursor portable without making it confidential or trustworthy.
+
+**4 · Establish a deterministic descending order and offset baseline.**
+
+```js part=build-versioning-pagination-filtering-pagination-filtering-lab-mjs
 // Sort descending by (updatedAt DESC, id DESC)
 function compareDesc(a, b) {
   if (a.updatedAt !== b.updatedAt) return b.updatedAt.localeCompare(a.updatedAt);
@@ -251,7 +286,24 @@ function queryOffset(dataset, limit, offset) {
   const items = sorted.slice(offset, offset + limit);
   return { items, total: sorted.length, hasMore: offset + items.length < sorted.length };
 }
+```
 
+Copy before sorting so both algorithms see the same fixture. Equal timestamps require the ID tie-breaker. Check that offset counts rows in the current order.
+
+::::exercise{id="build-versioning-pagination-filtering-pagination-filtering-lab-mjs-5" type="your-turn" title="Implement seek pagination"}
+
+Continue `pagination-filtering-lab.mjs` at the current insertion point. Define queryKeyset(dataset, limit, cursorToken). Sort a copy by compareDesc. Return items, hasMore and nextCursor strictly after the supplied boundary. Avoid a second count query.
+
+:::hint
+A decoded cursor has ts and id. Descending order requires a smaller timestamp or an equal timestamp with a smaller ID.
+:::
+
+:::hint
+Take limit plus one, trim the extra row and encode the last returned row only if another page exists.
+:::
+
+:::solution
+```js part=build-versioning-pagination-filtering-pagination-filtering-lab-mjs
 function queryKeyset(dataset, limit, cursorToken) {
   const sorted = [...dataset].sort(compareDesc);
   let filtered = sorted;
@@ -269,7 +321,15 @@ function queryKeyset(dataset, limit, cursorToken) {
   const nextCursor = hasMore ? encodeCursor(items[items.length - 1]) : null;
   return { items, hasMore, nextCursor };
 }
+```
 
+Try equal timestamps and a limit of one. The tie-breaker avoids skipping the second record. Using the extra row as the cursor would lose it. Updating the ordering key can still move a row between pages.
+:::
+::::
+
+**6 · Fetch the same first page, insert a record and compare continuations.**
+
+```js part=build-versioning-pagination-filtering-pagination-filtering-lab-mjs
 // Initial dataset: 5 documents newest-first
 const docs = [
   { id: 'doc_5', updatedAt: '2026-05-01T10:05:00.000Z' },
@@ -298,6 +358,121 @@ console.log('3. Keyset pages after concurrent INSERT:', keysetSeen, '-> zero dup
 assert.deepEqual(offsetSeen, ['doc_5', 'doc_4', 'doc_4', 'doc_3']);
 assert.deepEqual(keysetSeen, ['doc_5', 'doc_4', 'doc_3', 'doc_2']);
 ```
+
+Find which row shifted across the offset and which boundary remained fixed. Compare IDs across both pages. The keyset result is a continuation, not a historical snapshot.
+
+::::complete-implementation{id="build-versioning-pagination-filtering-pagination-filtering-lab-mjs" file="pagination-filtering-lab.mjs" title="pagination-filtering-lab.mjs" assembled="true"}
+```js
+// pagination-filtering-lab.mjs — Node.js 24 built-ins only
+import assert from 'node:assert/strict';
+
+// --- Part 1: Strict Query Parameter Parsers ---
+const VALID_STATUSES = new Set([
+  'PENDING_UPLOAD',
+  'QUEUED',
+  'PROCESSING',
+  'INDEXED',
+  'FAILED',
+]);
+
+function parseStrictInt(raw, name, fallback, min, max) {
+  if (raw === undefined) return fallback;
+  if (typeof raw !== 'string' || !/^[0-9]+$/.test(raw)) {
+    throw new Error(`Invalid integer for "${name}": ${JSON.stringify(raw)}`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`"${name}" must be between ${min} and ${max}`);
+  }
+  return value;
+}
+function parseStatus(raw) {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || !VALID_STATUSES.has(raw)) {
+    throw new Error(`Invalid status filter: ${JSON.stringify(raw)}`);
+  }
+  return raw;
+}
+// Verify strict parser rejects every classic JS coercion trap
+for (const bad of ['1.1', '10px', '', ' ', '-1', '0', '101', 'NaN', '0x10', '1e2', ['10', '20']]) {
+  assert.throws(() => parseStrictInt(bad, 'limit', 20, 1, 100));
+}
+assert.equal(parseStrictInt(undefined, 'limit', 20, 1, 100), 20);
+assert.equal(parseStrictInt('25', 'limit', 20, 1, 100), 25);
+assert.equal(parseStatus('INDEXED'), 'INDEXED');
+assert.throws(() => parseStatus('indexed')); // strict case check
+assert.throws(() => parseStatus(['INDEXED', 'FAILED']));
+console.log('1. Strict integer and enum query parser passed all edge-case checks.');
+
+// --- Part 2: Offset Pagination Drift vs Keyset (Cursor) Stability ---
+function encodeCursor(item) {
+  return Buffer.from(JSON.stringify({ ts: item.updatedAt, id: item.id }), 'utf8').toString('base64url');
+}
+
+function decodeCursor(token) {
+  const parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+  if (typeof parsed.ts !== 'string' || typeof parsed.id !== 'string') {
+    throw new Error('Invalid cursor');
+  }
+  return parsed;
+}
+// Sort descending by (updatedAt DESC, id DESC)
+function compareDesc(a, b) {
+  if (a.updatedAt !== b.updatedAt) return b.updatedAt.localeCompare(a.updatedAt);
+  return b.id.localeCompare(a.id);
+}
+
+function queryOffset(dataset, limit, offset) {
+  const sorted = [...dataset].sort(compareDesc);
+  const items = sorted.slice(offset, offset + limit);
+  return { items, total: sorted.length, hasMore: offset + items.length < sorted.length };
+}
+function queryKeyset(dataset, limit, cursorToken) {
+  const sorted = [...dataset].sort(compareDesc);
+  let filtered = sorted;
+  if (cursorToken) {
+    const cursor = decodeCursor(cursorToken);
+    filtered = sorted.filter(
+      (item) =>
+        item.updatedAt < cursor.ts ||
+        (item.updatedAt === cursor.ts && item.id < cursor.id),
+    );
+  }
+  const window = filtered.slice(0, limit + 1);
+  const hasMore = window.length > limit;
+  const items = hasMore ? window.slice(0, limit) : window;
+  const nextCursor = hasMore ? encodeCursor(items[items.length - 1]) : null;
+  return { items, hasMore, nextCursor };
+}
+// Initial dataset: 5 documents newest-first
+const docs = [
+  { id: 'doc_5', updatedAt: '2026-05-01T10:05:00.000Z' },
+  { id: 'doc_4', updatedAt: '2026-05-01T10:04:00.000Z' },
+  { id: 'doc_3', updatedAt: '2026-05-01T10:03:00.000Z' },
+  { id: 'doc_2', updatedAt: '2026-05-01T10:02:00.000Z' },
+  { id: 'doc_1', updatedAt: '2026-05-01T10:01:00.000Z' },
+];
+
+// Fetch Page 1 (limit=2) under both strategies
+const offPage1 = queryOffset(docs, 2, 0);
+const keyPage1 = queryKeyset(docs, 2, null);
+
+// Concurrent write: doc_6 inserted at the top between Page 1 and Page 2!
+docs.push({ id: 'doc_6', updatedAt: '2026-05-01T10:06:00.000Z' });
+
+// Fetch Page 2
+const offPage2 = queryOffset(docs, 2, 2);
+const keyPage2 = queryKeyset(docs, 2, keyPage1.nextCursor);
+
+const offsetSeen = [...offPage1.items, ...offPage2.items].map((d) => d.id);
+const keysetSeen = [...keyPage1.items, ...keyPage2.items].map((d) => d.id);
+
+console.log('2. Offset pages after concurrent INSERT:', offsetSeen, '-> doc_4 duplicated!');
+console.log('3. Keyset pages after concurrent INSERT:', keysetSeen, '-> zero duplicates!');
+assert.deepEqual(offsetSeen, ['doc_5', 'doc_4', 'doc_4', 'doc_3']);
+assert.deepEqual(keysetSeen, ['doc_5', 'doc_4', 'doc_3', 'doc_2']);
+```
+::::
 
 Run the experiment:
 

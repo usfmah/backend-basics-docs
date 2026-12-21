@@ -234,7 +234,11 @@ Let us run a concrete local experiment showing (1) how a naive spread handler fa
 
 Save this file as `boundary-validation-lab.mjs` (dependencies: Node.js 24 built-ins only):
 
-```js
+**Assembly guide for `boundary-validation-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Reproduce an unsafe create operation locally before designing its replacement.**
+
+```js part=build-serialization-validation-dtos-boundary-validation-lab-mjs
 // boundary-validation-lab.mjs — Node.js 24 built-ins only
 import assert from 'node:assert/strict';
 
@@ -252,7 +256,13 @@ function vulnerableCreate(workspaceId, rawBody) {
     ...rawBody, // BUG: attacker overwrites workspaceId & status!
   };
 }
+```
 
+The last spread wins for duplicate keys. Trace a body containing workspaceId. Keep this deliberately flawed helper confined to the experiment.
+
+**2 · Reject values that cannot represent a request object, then collect unexpected keys.**
+
+```js part=build-serialization-validation-dtos-boundary-validation-lab-mjs
 // 2. Strict runtime boundary validator (mirrors whitelist + forbidNonWhitelisted + trim)
 function validateCreateDocumentDto(rawBody) {
   const errors = [];
@@ -266,7 +276,13 @@ function validateCreateDocumentDto(rawBody) {
       errors.push({ field: key, message: `property ${key} should not exist` });
     }
   }
+```
 
+Object.keys sees own enumerable keys. Check null before enumeration. Returning immediately for an invalid shape avoids a second failure while collecting diagnostics.
+
+**3 · Validate title and MIME independently and return a narrow success value.**
+
+```js part=build-serialization-validation-dtos-boundary-validation-lab-mjs
   if (typeof rawBody.title !== 'string') {
     errors.push({ field: 'title', message: 'title must be a string' });
   } else {
@@ -297,7 +313,24 @@ function validateCreateDocumentDto(rawBody) {
     },
   };
 }
+```
 
+Trimming changes which titles are empty. Accumulating errors allows one correction round. Verify that the success object cannot carry a status or workspace override.
+
+::::exercise{id="build-serialization-validation-dtos-boundary-validation-lab-mjs-4" type="your-turn" title="Build an outgoing allowlist"}
+
+Continue `boundary-validation-lab.mjs` at the current insertion point. Implement toDocumentResponseDto(domainRecord) with only id, workspaceId, title, mimeType, status and updatedAt. Keep it safe if an internal field is added later.
+
+:::hint
+Use an object literal, avoiding a spread of the record.
+:::
+
+:::hint
+Read each public field by name. Resist removing only known private keys.
+:::
+
+:::solution
+```js part=build-serialization-validation-dtos-boundary-validation-lab-mjs
 // 3. Explicit Output DTO mapper (prevents internal field leaks)
 function toDocumentResponseDto(domainRecord) {
   return {
@@ -309,7 +342,15 @@ function toDocumentResponseDto(domainRecord) {
     updatedAt: domainRecord.updatedAt,
   };
 }
+```
 
+The explicit list requires maintenance when public fields change. Add a private flag to the fixture and verify it is absent from the returned keys without editing the mapper.
+:::
+::::
+
+**5 · Use a parsed JSON fixture to expose the flawed handler’s authority mistake.**
+
+```js part=build-serialization-validation-dtos-boundary-validation-lab-mjs
 // --- Run attack & validation scenarios ---
 const attackPayload = JSON.parse(
   '{"title":"Invoice","mimeType":"application/pdf","workspaceId":"ws_victim","status":"INDEXED","__proto__":{"admin":true}}',
@@ -324,7 +365,24 @@ console.log('1. Vulnerable handler compromised:', {
   status: compromised.status,
   leakedInternalKey: compromised.internalStorageKey,
 });
+```
 
+Compare the route workspace with the resulting record. Valid JSON can still express forbidden intent. Check that the compromise is observable before relying on the negative test.
+
+::::exercise{id="build-serialization-validation-dtos-boundary-validation-lab-mjs-6" type="testing-challenge" title="Test both unknown keys and invalid values"}
+
+Continue `boundary-validation-lab.mjs` at the current insertion point. Assert that validateCreateDocumentDto rejects attackPayload with three errors. Also submit a whitespace title and text/html with no unexpected keys. Require failure in both cases.
+
+:::hint
+Check ok before reading errors.
+:::
+
+:::hint
+Use assert.equal on the first error array length and both result flags.
+:::
+
+:::solution
+```js part=build-serialization-validation-dtos-boundary-validation-lab-mjs
 // Now run strict validator against attack payload
 const rejectedAttack = validateCreateDocumentDto(attackPayload);
 assert.equal(rejectedAttack.ok, false);
@@ -335,7 +393,15 @@ console.log('2. Strict boundary blocked mass-assignment:', rejectedAttack.errors
 const rejectedMalformed = validateCreateDocumentDto({ title: '   ', mimeType: 'text/html' });
 assert.equal(rejectedMalformed.ok, false);
 console.log('3. Strict boundary blocked bad values:', rejectedMalformed.errors);
+```
 
+Removing the key loop should break the first test. Removing the field checks should break the second. Restoring both separates structural permission from value validation.
+:::
+::::
+
+**7 · Pass an accepted request through the response boundary.**
+
+```js part=build-serialization-validation-dtos-boundary-validation-lab-mjs
 // Accept clean payload, normalize whitespace, and project Output DTO
 const validResult = validateCreateDocumentDto({
   title: '  Q4 Architecture Spec  ',
@@ -360,6 +426,131 @@ assert.equal('internalStorageKey' in wireResponse, false);
 assert.equal('attempts' in wireResponse, false);
 console.log('4. Safe Output DTO sent on the wire:', wireResponse);
 ```
+
+The domain object can now include fields required for storage. Inspect the final keys and check that server-owned values come from the domain record. Input validation alone would leave output leaks possible.
+
+::::complete-implementation{id="build-serialization-validation-dtos-boundary-validation-lab-mjs" file="boundary-validation-lab.mjs" title="boundary-validation-lab.mjs" assembled="true"}
+```js
+// boundary-validation-lab.mjs — Node.js 24 built-ins only
+import assert from 'node:assert/strict';
+
+const ALLOWED_MIMES = new Set(['application/pdf', 'text/plain']);
+const CREATE_ALLOWED_KEYS = new Set(['title', 'mimeType']);
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// 1. Vulnerable handler (mass assignment)
+function vulnerableCreate(workspaceId, rawBody) {
+  return {
+    id: 'doc_1',
+    workspaceId,
+    status: 'PENDING_UPLOAD',
+    internalStorageKey: 's3://internal/secret-path',
+    ...rawBody, // BUG: attacker overwrites workspaceId & status!
+  };
+}
+// 2. Strict runtime boundary validator (mirrors whitelist + forbidNonWhitelisted + trim)
+function validateCreateDocumentDto(rawBody) {
+  const errors = [];
+
+  if (rawBody === null || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    return { ok: false, errors: [{ field: '$', message: 'Body must be a JSON object' }] };
+  }
+
+  for (const key of Object.keys(rawBody)) {
+    if (FORBIDDEN_KEYS.has(key) || !CREATE_ALLOWED_KEYS.has(key)) {
+      errors.push({ field: key, message: `property ${key} should not exist` });
+    }
+  }
+  if (typeof rawBody.title !== 'string') {
+    errors.push({ field: 'title', message: 'title must be a string' });
+  } else {
+    const trimmed = rawBody.title.trim();
+    if (trimmed.length === 0) {
+      errors.push({ field: 'title', message: 'title should not be empty' });
+    } else if (trimmed.length > 160) {
+      errors.push({ field: 'title', message: 'title must be at most 160 characters' });
+    }
+  }
+
+  if (typeof rawBody.mimeType !== 'string' || !ALLOWED_MIMES.has(rawBody.mimeType)) {
+    errors.push({
+      field: 'mimeType',
+      message: 'mimeType must be one of: application/pdf, text/plain',
+    });
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+
+  return {
+    ok: true,
+    value: {
+      title: rawBody.title.trim(),
+      mimeType: rawBody.mimeType,
+    },
+  };
+}
+// 3. Explicit Output DTO mapper (prevents internal field leaks)
+function toDocumentResponseDto(domainRecord) {
+  return {
+    id: domainRecord.id,
+    workspaceId: domainRecord.workspaceId,
+    title: domainRecord.title,
+    mimeType: domainRecord.mimeType,
+    status: domainRecord.status,
+    updatedAt: domainRecord.updatedAt,
+  };
+}
+// --- Run attack & validation scenarios ---
+const attackPayload = JSON.parse(
+  '{"title":"Invoice","mimeType":"application/pdf","workspaceId":"ws_victim","status":"INDEXED","__proto__":{"admin":true}}',
+);
+
+// Demonstrate the bug first
+const compromised = vulnerableCreate('ws_attacker', attackPayload);
+assert.equal(compromised.workspaceId, 'ws_victim');
+assert.equal(compromised.status, 'INDEXED');
+console.log('1. Vulnerable handler compromised:', {
+  workspaceId: compromised.workspaceId,
+  status: compromised.status,
+  leakedInternalKey: compromised.internalStorageKey,
+});
+// Now run strict validator against attack payload
+const rejectedAttack = validateCreateDocumentDto(attackPayload);
+assert.equal(rejectedAttack.ok, false);
+assert.equal(rejectedAttack.errors.length, 3);
+console.log('2. Strict boundary blocked mass-assignment:', rejectedAttack.errors);
+
+// Reject whitespace-only title and wrong type
+const rejectedMalformed = validateCreateDocumentDto({ title: '   ', mimeType: 'text/html' });
+assert.equal(rejectedMalformed.ok, false);
+console.log('3. Strict boundary blocked bad values:', rejectedMalformed.errors);
+// Accept clean payload, normalize whitespace, and project Output DTO
+const validResult = validateCreateDocumentDto({
+  title: '  Q4 Architecture Spec  ',
+  mimeType: 'application/pdf',
+});
+assert.equal(validResult.ok, true);
+
+const domainRecord = {
+  id: 'doc_101',
+  workspaceId: 'ws_alpha',
+  title: validResult.value.title,
+  mimeType: validResult.value.mimeType,
+  status: 'PENDING_UPLOAD',
+  updatedAt: '2026-05-01T12:00:00.000Z',
+  internalStorageKey: 'ws_alpha/doc_101/raw.pdf',
+  attempts: 0,
+};
+
+const wireResponse = toDocumentResponseDto(domainRecord);
+assert.equal(wireResponse.title, 'Q4 Architecture Spec');
+assert.equal('internalStorageKey' in wireResponse, false);
+assert.equal('attempts' in wireResponse, false);
+console.log('4. Safe Output DTO sent on the wire:', wireResponse);
+```
+::::
 
 Run the experiment:
 

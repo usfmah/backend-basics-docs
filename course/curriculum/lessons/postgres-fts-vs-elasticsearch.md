@@ -225,6 +225,52 @@ This is why DocuFlow uses **PostgreSQL FTS with a generated `tsvector` and GIN i
 
 ---
 
+::::exercise{id="ex-m08-search-index-choice" type="design-challenge" title="Choose between PostgreSQL full-text search and Elasticsearch for a tenant-scoped application with moderate traffic, strict transactional consistency, and one language. State the query and operational constraint that would make you revisit the choice."}
+**Your task.** Separate requirements for ranking, stemming, faceting, and horizontal index operations.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+PostgreSQL full-text search avoids a second consistency boundary and provides ranking, stemming, and highlighting for moderate tenant-scoped workloads. Revisit Elasticsearch when measured query volume, cross-source search, or aggregation demands exceed the operational cost of a second index. Measure p95 latency and index update delay with representative ACL-filtered queries before changing the design.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
+
+::::exercise{id="ex-m08-outbox-ordering" type="find-the-bug" title="Find the stale indexing race"}
+**Your task.** Two workers deliver versions 1 and 2 to Elasticsearch in reverse order. Identify how the older event can overwrite current text and describe two protections.
+
+**Constraints.** Keep PostgreSQL as the source of truth and account for retries.
+
+**Acceptance criteria.** Name one ordering or version check and one idempotency mechanism, then state what happens when version 1 arrives last.
+
+:::hint{title="Compare versions"}
+Store a monotonic document version in the index and reject updates older than the indexed version.
+:::
+
+:::hint{title="Use the event identity"}
+Deduplicate retries by stable outbox event ID, separately from checking the document version.
+:::
+
+:::solution
+Persist the source version with each indexed document and apply an update only when the incoming version is newer. Give each outbox row a stable event ID and record processed IDs so a retry cannot apply the same transition twice. If version 1 arrives after version 2, the version predicate rejects it. This depends on source versions being monotonic per document.
+
+**Verification.** Deliver event 2, then event 1, and assert the indexed title and version remain at 2. Deliver event 2 again and assert one logical update.
+:::
+::::
+
 ## References and Further Reading
 
 - [PostgreSQL Documentation — Full Text Search](https://www.postgresql.org/docs/current/textsearch.html)

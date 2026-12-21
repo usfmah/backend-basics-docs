@@ -132,6 +132,329 @@ Let's build a production-grade, dependency-free **Circuit Breaker** in Node.js 2
 
 Save this file as `circuit-breaker-lab.mjs` (uses **Node.js 24 built-ins only**):
 
+**Build `circuit-breakers-graceful-degradation-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 9 · circuit-breaker-lab.mjs.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+// circuit-breaker-lab.mjs
+// Run with: node circuit-breaker-lab.mjs
+import { setTimeout as delay } from 'node:timers/promises';
+
+export class CircuitOpenError extends Error {
+  constructor(name, retryAfterMs) {
+    super(`Circuit "${name}" is OPEN; retry after ${retryAfterMs}ms`);
+    this.name = 'CircuitOpenError';
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+export class CircuitBreaker {
+  constructor({
+    name,
+    windowSize = 10,
+    minCalls = 4,
+    failureRateThreshold = 0.5,
+    cooldownMs = 200,
+    halfOpenMaxProbes = 1,
+    successThreshold = 2,
+    isDependencyFailure = () => true,
+  }) {
+    this.name = name;
+    this.windowSize = windowSize;
+    this.minCalls = minCalls;
+    this.failureRateThreshold = failureRateThreshold;
+    this.cooldownMs = cooldownMs;
+    this.halfOpenMaxProbes = halfOpenMaxProbes;
+    this.successThreshold = successThreshold;
+    this.isDependencyFailure = isDependencyFailure;
+```
+
+**Check this part.** Run with: node circuit-breaker-lab.mjs import { setTimeout as delay } from 'node:timers/promises'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-circuit-breakers-graceful-degradation-0135-practice-1" type="testing-challenge" title="Verify the failure boundary in circuit-breakers-graceful-degradation-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `circuit-breakers-graceful-degradation-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 9 · this.state = 'CLOSED';.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+
+    this.state = 'CLOSED';
+    this.outcomes = []; // Ring buffer of booleans: true = success, false = failure
+    this.openedAt = 0;
+    this.halfOpenInFlight = 0;
+    this.halfOpenSuccesses = 0;
+  }
+
+  getState() {
+    if (this.state === 'OPEN' && performance.now() - this.openedAt >= this.cooldownMs) {
+      this.transition('HALF_OPEN');
+    }
+    return this.state;
+  }
+
+```
+
+**Check this part.** this.outcomes = []; // Ring buffer of booleans: true = success, false = failure this.halfOpenInFlight = 0; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 9 · transition(nextState) {.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+  transition(nextState) {
+    if (this.state !== nextState) {
+      console.log(`[breaker:${this.name}] ${this.state} -> ${nextState}`);
+      this.state = nextState;
+      if (nextState === 'OPEN') {
+        this.openedAt = performance.now();
+        this.halfOpenInFlight = 0;
+        this.halfOpenSuccesses = 0;
+      } else if (nextState === 'HALF_OPEN') {
+        this.halfOpenInFlight = 0;
+        this.halfOpenSuccesses = 0;
+      } else if (nextState === 'CLOSED') {
+        this.outcomes = [];
+        this.halfOpenInFlight = 0;
+        this.halfOpenSuccesses = 0;
+      }
+    }
+  }
+
+```
+
+**Check this part.** if (this.state !== nextState) { console.log(`[breaker:${this.name}] ${this.state} -> ${nextState}`); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 9 · recordOutcome(succeeded) {.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+  recordOutcome(succeeded) {
+    if (this.state === 'HALF_OPEN') {
+      this.halfOpenInFlight = Math.max(0, this.halfOpenInFlight - 1);
+      if (succeeded) {
+        this.halfOpenSuccesses++;
+        if (this.halfOpenSuccesses >= this.successThreshold) {
+          this.transition('CLOSED');
+        }
+      } else {
+        this.transition('OPEN');
+      }
+      return;
+    }
+
+    if (this.state === 'CLOSED') {
+      this.outcomes.push(succeeded);
+      if (this.outcomes.length > this.windowSize) {
+        this.outcomes.shift();
+      }
+      if (this.outcomes.length >= this.minCalls) {
+        const failures = this.outcomes.filter((ok) => !ok).length;
+        const rate = failures / this.outcomes.length;
+        if (rate >= this.failureRateThreshold) {
+          this.transition('OPEN');
+        }
+      }
+    }
+  }
+
+```
+
+**Check this part.** recordOutcome(succeeded) { if (this.state === 'HALF_OPEN') { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 9 · async execute(action, fallback) {.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+  async execute(action, fallback) {
+    const current = this.getState();
+
+    if (current === 'OPEN') {
+      const retryAfterMs = Math.max(
+        0,
+        Math.ceil(this.cooldownMs - (performance.now() - this.openedAt)),
+      );
+      if (fallback) return fallback(new CircuitOpenError(this.name, retryAfterMs));
+      throw new CircuitOpenError(this.name, retryAfterMs);
+    }
+
+    if (current === 'HALF_OPEN') {
+      if (this.halfOpenInFlight >= this.halfOpenMaxProbes) {
+        if (fallback) return fallback(new CircuitOpenError(this.name, 50));
+        throw new CircuitOpenError(this.name, 50);
+      }
+      this.halfOpenInFlight++;
+    }
+
+```
+
+**Check this part.** async execute(action, fallback) { const current = this.getState(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-circuit-breakers-graceful-degradation-0135-practice-2" type="testing-challenge" title="Verify the failure boundary in circuit-breakers-graceful-degradation-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `circuit-breakers-graceful-degradation-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 6 of 9 · const result = await action();.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+    try {
+      const result = await action();
+      this.recordOutcome(true);
+      return result;
+    } catch (err) {
+      // Only count true dependency failures (not 404/400 business errors)
+      if (this.isDependencyFailure(err)) {
+        this.recordOutcome(false);
+        if (fallback) return fallback(err);
+      } else if (this.state === 'HALF_OPEN') {
+        this.halfOpenInFlight = Math.max(0, this.halfOpenInFlight - 1);
+      }
+      throw err;
+    }
+  }
+}
+
+// --- Simulation: DocuFlow Redis Cache with PostgreSQL Fallback ---
+let redisHealthy = true;
+let redisCalls = 0;
+let postgresFallbacks = 0;
+
+```
+
+**Check this part.** const result = await action(); this.recordOutcome(true); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 9 · async function readCountsFromRedis(workspaceId) {.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+async function readCountsFromRedis(workspaceId) {
+  redisCalls++;
+  await delay(5);
+  if (!redisHealthy) {
+    const err = new Error('ECONNREFUSED 127.0.0.1:56379');
+    err.code = 'ECONNREFUSED';
+    throw err;
+  }
+  return { workspaceId, total: 42, source: 'cache' };
+}
+
+async function readCountsFromPostgres(workspaceId) {
+  postgresFallbacks++;
+  await delay(12);
+  return { workspaceId, total: 42, source: 'database' };
+}
+
+const redisBreaker = new CircuitBreaker({
+  name: 'redis-counts',
+  windowSize: 6,
+  minCalls: 4,
+  failureRateThreshold: 0.5,
+  cooldownMs: 150,
+  halfOpenMaxProbes: 1,
+  successThreshold: 2,
+  isDependencyFailure: (err) => err?.code === 'ECONNREFUSED' || err?.name === 'TimeoutError',
+});
+
+```
+
+**Check this part.** async function readCountsFromRedis(workspaceId) { const err = new Error('ECONNREFUSED 127.0.0.1:56379'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 8 of 9 · async function getWorkspaceCounts(workspaceId) {.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+async function getWorkspaceCounts(workspaceId) {
+  return redisBreaker.execute(
+    () => readCountsFromRedis(workspaceId),
+    () => readCountsFromPostgres(workspaceId),
+  );
+}
+
+console.log('--- Phase 1: Redis healthy ---');
+for (let i = 0; i < 3; i++) {
+  const res = await getWorkspaceCounts('acme');
+  console.log(`Req ${i + 1}: source=${res.source}, state=${redisBreaker.getState()}`);
+}
+
+console.log('\n--- Phase 2: Redis crashes (breaker should trip OPEN) ---');
+redisHealthy = false;
+for (let i = 0; i < 6; i++) {
+  const res = await getWorkspaceCounts('acme');
+  console.log(`Req ${i + 4}: source=${res.source}, state=${redisBreaker.getState()}`);
+}
+const callsAfterTrip = redisCalls;
+
+console.log('\n--- Phase 3: While OPEN, zero calls hit Redis ---');
+for (let i = 0; i < 5; i++) {
+  await getWorkspaceCounts('acme');
+}
+console.log(`Extra Redis calls while OPEN: ${redisCalls - callsAfterTrip} (expected: 0)`);
+
+```
+
+**Check this part.** async function getWorkspaceCounts(workspaceId) { return redisBreaker.execute( Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 9 of 9 · console.log('\n--- Phase 4: Cooldown elapses while Redis is STILL down ---');.** Add this immediately after the preceding part in `circuit-breakers-graceful-degradation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-circuit-breakers-graceful-degradation-0135
+console.log('\n--- Phase 4: Cooldown elapses while Redis is STILL down ---');
+await delay(170);
+const failedProbe = await getWorkspaceCounts('acme');
+console.log(`Probe result: source=${failedProbe.source}, state=${redisBreaker.getState()}`);
+
+console.log('\n--- Phase 5: Redis recovers, cooldown elapses, 2 probes close circuit ---');
+redisHealthy = true;
+await delay(170);
+for (let i = 0; i < 3; i++) {
+  const res = await getWorkspaceCounts('acme');
+  console.log(`Recovery req ${i + 1}: source=${res.source}, state=${redisBreaker.getState()}`);
+}
+
+console.log(
+  `\nSummary: redisCalls=${redisCalls}, postgresFallbacks=${postgresFallbacks}, finalState=${redisBreaker.getState()}`,
+);
+```
+
+**Check this part.** console.log('\n--- Phase 4: Cooldown elapses while Redis is STILL down ---'); const failedProbe = await getWorkspaceCounts('acme'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-circuit-breakers-graceful-degradation-0135" file="circuit-breakers-graceful-degradation-lab.mjs" title="Complete circuit-breakers-graceful-degradation-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // circuit-breaker-lab.mjs
 // Run with: node circuit-breaker-lab.mjs
@@ -341,7 +664,7 @@ console.log(
   `\nSummary: redisCalls=${redisCalls}, postgresFallbacks=${postgresFallbacks}, finalState=${redisBreaker.getState()}`,
 );
 ```
-
+::::
 Run the lab:
 
 ```bash

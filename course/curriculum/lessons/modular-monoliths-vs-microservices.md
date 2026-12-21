@@ -132,6 +132,144 @@ A modular monolith only stays modular if module walls are enforced mechanically 
 **Dependencies**: Node.js 24 built-ins only
 **Run command**: `node module-boundary-check.mjs`
 
+**Build `modular-monoliths-vs-microservices-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · module-boundary-check.mjs.** Add this immediately after the preceding part in `modular-monoliths-vs-microservices-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-modular-monoliths-vs-microservices-0135
+// module-boundary-check.mjs
+
+// Explicit allowed dependency graph between DocuFlow modules
+const ALLOWED_DEPENDENCIES = {
+  identity: [],
+  storage: [],
+  documents: ['identity', 'storage'],
+  processing: ['documents', 'storage'],
+  discovery: ['identity', 'documents'],
+  integrations: ['identity', 'documents'],
+};
+
+// Public entry files each module exposes (everything else is private!)
+const PUBLIC_ENTRY_SUFFIX = '.public.js';
+
+```
+
+**Check this part.** module-boundary-check.mjs Explicit allowed dependency graph between DocuFlow modules Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-modular-monoliths-vs-microservices-0135-practice-1" type="testing-challenge" title="Verify the failure boundary in modular-monoliths-vs-microservices-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `modular-monoliths-vs-microservices-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · Simulated source files and their ES module imports.** Add this immediately after the preceding part in `modular-monoliths-vs-microservices-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-modular-monoliths-vs-microservices-0135
+// Simulated source files and their ES module imports
+const virtualCodebase = {
+  'src/documents/documents.service.ts': [
+    '../identity/identity.public.js',
+    '../storage/storage.public.js',
+    './documents.repository.js', // same-module internal import -> allowed
+  ],
+  'src/integrations/webhook-dispatcher.service.ts': [
+    '../documents/documents.public.js',
+    '../identity/sessions.internal.js', // VIOLATION 1: private internal file!
+  ],
+  'src/identity/sessions.service.ts': [
+    '../documents/documents.public.js', // VIOLATION 2: circular/disallowed dependency!
+  ],
+  'src/processing/pdf.worker.ts': [
+    '../storage/storage.public.js',
+    '../documents/documents.public.js',
+  ],
+};
+
+function moduleOf(filePath) {
+  const match = /^src\/([^/]+)\//.exec(filePath);
+  return match ? match[1] : null;
+}
+
+function checkBoundaries(files) {
+  const violations = [];
+
+```
+
+**Check this part.** Simulated source files and their ES module imports const virtualCodebase = { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · for (const [file, imports] of Object.entries(files)) {.** Add this immediately after the preceding part in `modular-monoliths-vs-microservices-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-modular-monoliths-vs-microservices-0135
+  for (const [file, imports] of Object.entries(files)) {
+    const owner = moduleOf(file);
+    if (!owner) continue;
+
+    for (const spec of imports) {
+      if (!spec.startsWith('../')) continue; // Local relative import inside same module
+      const targetMatch = /^\.\.\/([^/]+)\/(.+)$/.exec(spec);
+      if (!targetMatch) continue;
+
+      const [, targetModule, targetFile] = targetMatch;
+      if (targetModule === owner) continue;
+
+      const allowed = ALLOWED_DEPENDENCIES[owner] ?? [];
+      if (!allowed.includes(targetModule)) {
+        violations.push(
+          `[DISALLOWED_DEPENDENCY] ${file}: module "${owner}" may not depend on "${targetModule}" (imported "${spec}")`,
+        );
+      }
+
+      if (!targetFile.endsWith(PUBLIC_ENTRY_SUFFIX)) {
+        violations.push(
+          `[PRIVATE_IMPORT] ${file}: cross-module import "${spec}" bypasses public facade (*${PUBLIC_ENTRY_SUFFIX})`,
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
+```
+
+**Check this part.** for (const [file, imports] of Object.entries(files)) { const owner = moduleOf(file); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · const violations = checkBoundaries(virtualCodebase);.** Add this immediately after the preceding part in `modular-monoliths-vs-microservices-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-modular-monoliths-vs-microservices-0135
+const violations = checkBoundaries(virtualCodebase);
+console.log(`Checked ${Object.keys(virtualCodebase).length} files against modular monolith rules.\n`);
+if (violations.length === 0) {
+  console.log('PASS — all module boundaries respected.');
+} else {
+  console.log(`FAIL — found ${violations.length} architectural boundary violation(s):`);
+  for (const v of violations) console.log(`  - ${v}`);
+}
+```
+
+**Check this part.** const violations = checkBoundaries(virtualCodebase); console.log(`Checked ${Object.keys(virtualCodebase).length} files against modular monolith rules.\n`); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-modular-monoliths-vs-microservices-0135" file="modular-monoliths-vs-microservices-lab.mjs" title="Complete modular-monoliths-vs-microservices-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // module-boundary-check.mjs
 
@@ -215,7 +353,7 @@ if (violations.length === 0) {
   for (const v of violations) console.log(`  - ${v}`);
 }
 ```
-
+::::
 **Expected output**:
 
 ```text
@@ -246,6 +384,30 @@ Notice how an automated check of 50 lines gives you the exact encapsulation bene
 3. **Saga Reasoning**: Suppose `Workspaces` and `Documents` were split into two separate services with separate databases. Trace the exact steps and compensating action needed if `DocumentsService` creates a document and uploads to S3, but `WorkspacesService` subsequently rejects the quota reservation with `409 Quota Exceeded`.
 
 ---
+
+::::exercise{id="ex-m10-boundary-change" type="design-challenge" title="Given a single team and one deployment today, identify a module boundary for document extraction. Name one concrete measurement or ownership constraint that would justify moving it to a separate service."}
+**Your task.** A module boundary should own a stable interface and data rules before a process boundary exists.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+Keep extraction behind a module interface and run it as a worker process while the same team owns both modules. A separate service is justified when a stable team boundary, independent release cadence, or measured resource isolation requirement outweighs network and operational costs. If one replica cannot meet a measured extraction-latency target under the expected upload load, first scale the worker process independently; that result may still not justify a separate service.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
 
 ## References and Further Reading
 

@@ -165,6 +165,135 @@ Once you have PostgreSQL running (either locally via `psql` or after Lesson 34 s
 - **Dependencies:** PostgreSQL 17 (`psql` or `docker compose exec -T db psql -U postgres -d docuflow`)
 - **Command:** `psql "$DATABASE_URL" -f explain-experiments.sql`
 
+**Assembly guide for `explain-experiments.sql`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Build a temporary relation and collect statistics on a deliberately skewed population.**
+
+```sql part=build-query-execution-explain-plans-explain-experiments-sql
+-- Self-contained EXPLAIN (ANALYZE, BUFFERS) lab (uses TEMP table, cleans up on disconnect)
+CREATE TEMP TABLE bench_docs (
+  id           text PRIMARY KEY,
+  workspace_id text NOT NULL,
+  title        text NOT NULL,
+  status       text NOT NULL,
+  updated_at   timestamptz NOT NULL
+);
+
+-- Seed 100,000 realistic rows across 100 workspaces
+-- 96% INDEXED, 3% QUEUED, 1% FAILED
+INSERT INTO bench_docs (id, workspace_id, title, status, updated_at)
+SELECT
+  'doc_' || lpad(g::text, 6, '0'),
+  'ws_' || lpad((g % 100)::text, 4, '0'),
+  'Document Title ' || g,
+  CASE
+    WHEN g % 100 = 0 THEN 'FAILED'
+    WHEN g % 33 = 0  THEN 'QUEUED'
+    ELSE 'INDEXED'
+  END,
+  now() - (g || ' seconds')::interval
+FROM generate_series(1, 100000) AS g;
+
+ANALYZE bench_docs;
+```
+
+Use psql for the backslash commands. Keep one session so its temporary relation survives. Compare the estimated status distribution with a GROUP BY count. This fixture also correlates tenant and status.
+
+**2 · Capture the unindexed tenant feed before tuning.**
+
+```sql part=build-query-execution-explain-plans-explain-experiments-sql
+\echo '=== 1. Baseline: Seq Scan + Sort (No feed index yet) ==='
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, title, status, updated_at
+FROM bench_docs
+WHERE workspace_id = 'ws_0042'
+ORDER BY updated_at DESC, id ASC
+LIMIT 20;
+```
+
+Find the filter, sort and limit. A limit bounds returned rows but may still require scanning the entire table. Record actual rows removed before adding an index.
+
+::::exercise{id="build-query-execution-explain-plans-explain-experiments-sql-3" type="your-turn" title="Remove a feed sort"}
+
+Continue `explain-experiments.sql` at the current insertion point. Create idx_bench_feed on bench_docs for equality by workspace_id then descending updated_at and ascending id. Refresh statistics and repeat the identical EXPLAIN query.
+
+:::hint
+Equality on the leading key leaves entries ordered by the remaining keys.
+:::
+
+:::hint
+Use ANALYZE after CREATE INDEX. Keep the projection, tenant and LIMIT unchanged.
+:::
+
+:::solution
+```sql part=build-query-execution-explain-plans-explain-experiments-sql
+-- Add composite feed index
+CREATE INDEX idx_bench_feed ON bench_docs (workspace_id, updated_at DESC, id);
+ANALYZE bench_docs;
+
+\echo '=== 2. With Composite Index: Fast Index Scan, Zero Sort ==='
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, title, status, updated_at
+FROM bench_docs
+WHERE workspace_id = 'ws_0042'
+ORDER BY updated_at DESC, id ASC
+LIMIT 20;
+```
+
+Look for an ordered index scan directly under Limit. The planner can still choose another plan. Compare buffers and actual rows before attributing a speed difference to the missing sort.
+:::
+::::
+
+**4 · Compare common and rare status filters with one status index.**
+
+```sql part=build-query-execution-explain-plans-explain-experiments-sql
+\echo '=== 3. Planner Correctly Chooses Seq Scan for Low-Selectivity Predicate (96% match) ==='
+CREATE INDEX idx_bench_status ON bench_docs (status);
+ANALYZE bench_docs;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM bench_docs WHERE status = 'INDEXED';
+
+\echo '=== 4. Same Index Used (Bitmap / Index Only) for High-Selectivity Predicate (1% match) ==='
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, title FROM bench_docs WHERE status = 'FAILED';
+```
+
+Inspect estimated versus actual rows. The two statements also differ in projection. Repeat using the same SELECT list to isolate selectivity from heap access requirements.
+
+::::exercise{id="build-query-execution-explain-plans-explain-experiments-sql-5" type="design-challenge" title="Cover the projected fields"}
+
+Continue `explain-experiments.sql` at the current insertion point. Add idx_bench_feed_covering with the same ordered keys and include title and status as payload. Vacuum and analyze, then repeat the feed query outside an explicit transaction.
+
+:::hint
+Use INCLUDE after the key list so the payload cannot change sort order.
+:::
+
+:::hint
+Run VACUUM ANALYZE bench_docs before EXPLAIN (ANALYZE, BUFFERS).
+:::
+
+:::solution
+```sql part=build-query-execution-explain-plans-explain-experiments-sql
+\echo '=== 5. Covering Index Enables Index-Only Scan ==='
+CREATE INDEX idx_bench_feed_covering
+  ON bench_docs (workspace_id, updated_at DESC, id)
+  INCLUDE (title, status);
+VACUUM ANALYZE bench_docs;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, title, status, updated_at
+FROM bench_docs
+WHERE workspace_id = 'ws_0042'
+ORDER BY updated_at DESC, id ASC
+LIMIT 20;
+```
+
+Inspect Heap Fetches if the planner picks Index Only Scan. Updates can clear visibility information and force heap checks. Extra payload also increases write and storage cost. Compare with the narrower index before deciding.
+:::
+::::
+
+::::complete-implementation{id="build-query-execution-explain-plans-explain-experiments-sql" file="explain-experiments.sql" title="explain-experiments.sql" assembled="true"}
 ```sql
 -- Self-contained EXPLAIN (ANALYZE, BUFFERS) lab (uses TEMP table, cleans up on disconnect)
 CREATE TEMP TABLE bench_docs (
@@ -191,7 +320,6 @@ SELECT
 FROM generate_series(1, 100000) AS g;
 
 ANALYZE bench_docs;
-
 \echo '=== 1. Baseline: Seq Scan + Sort (No feed index yet) ==='
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, title, status, updated_at
@@ -199,7 +327,6 @@ FROM bench_docs
 WHERE workspace_id = 'ws_0042'
 ORDER BY updated_at DESC, id ASC
 LIMIT 20;
-
 -- Add composite feed index
 CREATE INDEX idx_bench_feed ON bench_docs (workspace_id, updated_at DESC, id);
 ANALYZE bench_docs;
@@ -211,7 +338,6 @@ FROM bench_docs
 WHERE workspace_id = 'ws_0042'
 ORDER BY updated_at DESC, id ASC
 LIMIT 20;
-
 \echo '=== 3. Planner Correctly Chooses Seq Scan for Low-Selectivity Predicate (96% match) ==='
 CREATE INDEX idx_bench_status ON bench_docs (status);
 ANALYZE bench_docs;
@@ -222,7 +348,6 @@ SELECT count(*) FROM bench_docs WHERE status = 'INDEXED';
 \echo '=== 4. Same Index Used (Bitmap / Index Only) for High-Selectivity Predicate (1% match) ==='
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, title FROM bench_docs WHERE status = 'FAILED';
-
 \echo '=== 5. Covering Index Enables Index-Only Scan ==='
 CREATE INDEX idx_bench_feed_covering
   ON bench_docs (workspace_id, updated_at DESC, id)
@@ -236,6 +361,7 @@ WHERE workspace_id = 'ws_0042'
 ORDER BY updated_at DESC, id ASC
 LIMIT 20;
 ```
+::::
 
 ### Expected Highlights in Output
 

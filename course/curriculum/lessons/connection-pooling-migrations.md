@@ -197,6 +197,157 @@ Run this zero-dependency Node.js experiment to observe:
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node pool-backpressure-lab.mjs`
 
+**Assembly guide for `pool-backpressure-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Reuse idle connections before opening new ones and queue only at capacity.**
+
+```js part=build-connection-pooling-migrations-pool-backpressure-lab-mjs
+class MiniPool {
+  constructor({ max, connectionTimeoutMillis }) {
+    this.max = max;
+    this.connectionTimeoutMillis = connectionTimeoutMillis;
+    this.idle = [];
+    this.waiters = [];
+    this.totalCreated = 0;
+  }
+
+  connect() {
+    if (this.idle.length > 0) {
+      return Promise.resolve(this.idle.pop());
+    }
+    if (this.totalCreated < this.max) {
+      const client = { id: ++this.totalCreated, released: false };
+      return Promise.resolve(this.#wrapClient(client));
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = this.waiters.indexOf(waiter);
+        if (idx !== -1) this.waiters.splice(idx, 1);
+        reject(new Error(`Connection acquisition timed out after ${this.connectionTimeoutMillis}ms`));
+      }, this.connectionTimeoutMillis);
+```
+
+A timer limits acquisition time. Remove the waiter on expiry or a future release could hand a client to a request that already failed. Check the queue length after timeout.
+
+**2 · Cancel the pending deadline on successful handoff.**
+
+```js part=build-connection-pooling-migrations-pool-backpressure-lab-mjs
+      const waiter = {
+        resolve: (client) => {
+          clearTimeout(timer);
+          resolve(client);
+        },
+      };
+      this.waiters.push(waiter);
+    });
+  }
+```
+
+The wrapper captures the timer created above. Clearing it prevents stray callbacks from retaining state. Check that a quick handoff does not leave the process waiting on the full acquisition timeout.
+
+**3 · Give each checkout a fresh release guard.**
+
+```js part=build-connection-pooling-migrations-pool-backpressure-lab-mjs
+  #wrapClient(raw) {
+    let active = true;
+    return {
+      id: raw.id,
+      query: async (ms) => new Promise((r) => setTimeout(r, ms)),
+      release: () => {
+        if (!active) return;
+        active = false;
+        if (this.waiters.length > 0) {
+          const next = this.waiters.shift();
+          next.resolve(this.#wrapClient(raw));
+        } else {
+          this.idle.push(this.#wrapClient(raw));
+        }
+      },
+    };
+  }
+}
+```
+
+A released client goes directly to the oldest waiter or back to idle. Trace two calls to the same release function and verify the second cannot duplicate capacity.
+
+::::exercise{id="build-connection-pooling-migrations-pool-backpressure-lab-mjs-4" type="your-turn" title="Serve twelve requests on three connections"}
+
+Continue `pool-backpressure-lab.mjs` at the current insertion point. Implement runHealthyWorkload() with max 3 and connectionTimeoutMillis 250. Launch twelve tasks concurrently, each awaiting a 20 ms query. Report completions and totalCreated.
+
+:::hint
+Use Promise.all over tasks that first await pool.connect().
+:::
+
+:::hint
+Place release in finally immediately around the query. Return the request and connection IDs for inspection.
+:::
+
+:::solution
+```js part=build-connection-pooling-migrations-pool-backpressure-lab-mjs
+async function runHealthyWorkload() {
+  const pool = new MiniPool({ max: 3, connectionTimeoutMillis: 250 });
+  const tasks = Array.from({ length: 12 }, async (_, i) => {
+    const client = await pool.connect();
+    try {
+      await client.query(20); // 20ms query
+      return { req: i + 1, connId: client.id };
+    } finally {
+      client.release();
+    }
+  });
+  const results = await Promise.all(tasks);
+  console.log('--- Healthy Pool (12 concurrent requests, max=3) ---');
+  console.log(`Completed: ${results.length}/12 using only ${pool.totalCreated} TCP connections.`);
+}
+```
+
+Expect twelve completions on three simulated connections under normal scheduling. Inject a rejected query and inspect idle capacity after other tasks settle. Releasing only after successful work would leak the failed checkout.
+:::
+::::
+
+::::exercise{id="build-connection-pooling-migrations-pool-backpressure-lab-mjs-5" type="find-the-bug" title="Reproduce pool starvation without slow SQL"}
+
+Continue `pool-backpressure-lab.mjs` at the current insertion point. Build runLeakedWorkload() with max 2 and a 100 ms timeout. Intentionally omit release for three sequential checkouts and catch each error. Predict the first failure and explain a repair.
+
+:::hint
+The loop holds capacity even after losing its reference to the wrapper.
+:::
+
+:::hint
+The third checkout can neither reuse nor create. It must enter the timer path.
+:::
+
+:::solution
+```js part=build-connection-pooling-migrations-pool-backpressure-lab-mjs
+async function runLeakedWorkload() {
+  const pool = new MiniPool({ max: 2, connectionTimeoutMillis: 100 });
+  console.log('\n--- Leaked Connection Bug (missing release in finally) ---');
+  for (let i = 1; i <= 3; i += 1) {
+    try {
+      const client = await pool.connect();
+      console.log(`Request ${i}: acquired conn #${client.id} (FORGOT TO RELEASE!)`);
+      // Missing finally { client.release(); }
+    } catch (err) {
+      console.log(`Request ${i}: FAILED -> ${err.message}`);
+    }
+  }
+}
+```
+
+Run the flawed case below and expect request three to time out. Restore the try/finally pattern just practiced around each acquired client and verify that all three complete using a single connection. Increasing max only postpones the leak.
+:::
+::::
+
+**6 · Run the healthy and faulty schedules in isolation.**
+
+```js part=build-connection-pooling-migrations-pool-backpressure-lab-mjs
+await runHealthyWorkload();
+await runLeakedWorkload();
+```
+
+Separate pools prevent one schedule from stealing capacity from the other. Compare successful completion counts before interpreting elapsed time.
+
+::::complete-implementation{id="build-connection-pooling-migrations-pool-backpressure-lab-mjs" file="pool-backpressure-lab.mjs" title="pool-backpressure-lab.mjs" assembled="true"}
 ```js
 class MiniPool {
   constructor({ max, connectionTimeoutMillis }) {
@@ -221,7 +372,6 @@ class MiniPool {
         if (idx !== -1) this.waiters.splice(idx, 1);
         reject(new Error(`Connection acquisition timed out after ${this.connectionTimeoutMillis}ms`));
       }, this.connectionTimeoutMillis);
-
       const waiter = {
         resolve: (client) => {
           clearTimeout(timer);
@@ -231,7 +381,6 @@ class MiniPool {
       this.waiters.push(waiter);
     });
   }
-
   #wrapClient(raw) {
     let active = true;
     return {
@@ -250,7 +399,6 @@ class MiniPool {
     };
   }
 }
-
 async function runHealthyWorkload() {
   const pool = new MiniPool({ max: 3, connectionTimeoutMillis: 250 });
   const tasks = Array.from({ length: 12 }, async (_, i) => {
@@ -266,7 +414,6 @@ async function runHealthyWorkload() {
   console.log('--- Healthy Pool (12 concurrent requests, max=3) ---');
   console.log(`Completed: ${results.length}/12 using only ${pool.totalCreated} TCP connections.`);
 }
-
 async function runLeakedWorkload() {
   const pool = new MiniPool({ max: 2, connectionTimeoutMillis: 100 });
   console.log('\n--- Leaked Connection Bug (missing release in finally) ---');
@@ -280,10 +427,10 @@ async function runLeakedWorkload() {
     }
   }
 }
-
 await runHealthyWorkload();
 await runLeakedWorkload();
 ```
+::::
 
 ### Expected Output
 

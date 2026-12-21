@@ -184,6 +184,100 @@ If you have DocuFlow's local PostgreSQL 17 container running (`docker compose up
 - **Dependencies**: `pg` (already installed in `docuflow/`)
 - **Command**: `DATABASE_URL=postgres://postgres:localonly@127.0.0.1:56432/docuflow node pg-lock-timeout-lab.mjs`
 
+**Build `migrations-backups-rollbacks-incidents-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · pg-lock-timeout-lab.mjs.** Add this immediately after the preceding part in `migrations-backups-rollbacks-incidents-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-migrations-backups-rollbacks-incidents-0187
+// pg-lock-timeout-lab.mjs
+import { Client } from 'pg';
+import process from 'node:process';
+
+const connectionString =
+  process.env.DATABASE_URL ?? 'postgres://postgres:localonly@127.0.0.1:56432/docuflow';
+
+const reader = new Client({ connectionString });
+const migrator = new Client({ connectionString });
+
+await reader.connect();
+await migrator.connect();
+
+try {
+  // Setup an isolated scratch table so we never touch DocuFlow tables
+  await migrator.query(`
+    CREATE TABLE IF NOT EXISTS _lock_lab_items (
+      id SERIAL PRIMARY KEY,
+      label TEXT NOT NULL
+    )
+  `);
+
+  // Session 1: Simulate a slow transaction holding an ACCESS SHARE lock
+  await reader.query('BEGIN');
+  await reader.query('SELECT count(*) FROM _lock_lab_items');
+  console.log('[Reader] Holding ACCESS SHARE lock inside open transaction...');
+
+```
+
+**Check this part.** import { Client } from 'pg'; import process from 'node:process'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-migrations-backups-rollbacks-incidents-0187-practice-1" type="testing-challenge" title="Verify the failure boundary in migrations-backups-rollbacks-incidents-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `migrations-backups-rollbacks-incidents-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · Session 2: Attempt DDL protected by a strict 500ms lock_timeout.** Add this immediately after the preceding part in `migrations-backups-rollbacks-incidents-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-migrations-backups-rollbacks-incidents-0187
+  // Session 2: Attempt DDL protected by a strict 500ms lock_timeout
+  await migrator.query("SET lock_timeout = '500ms'");
+  const start = Date.now();
+  try {
+    await migrator.query('ALTER TABLE _lock_lab_items ADD COLUMN IF NOT EXISTS note TEXT');
+    console.log('[Migrator] Unexpectedly succeeded while lock was held');
+  } catch (err) {
+    console.log(
+      `[Migrator] Safely aborted after ${Date.now() - start} ms (code=${err.code}): ${err.message}`,
+    );
+  }
+
+  // Release the reader transaction and retry the migration safely
+  await reader.query('COMMIT');
+  console.log('[Reader] Committed transaction and released lock.');
+
+  await migrator.query('ALTER TABLE _lock_lab_items ADD COLUMN IF NOT EXISTS note TEXT');
+  console.log('[Migrator] Retry succeeded cleanly with zero lock queue buildup!');
+
+  await migrator.query('DROP TABLE IF EXISTS _lock_lab_items');
+} finally {
+  await reader.end();
+  await migrator.end();
+}
+```
+
+**Check this part.** Session 2: Attempt DDL protected by a strict 500ms lock_timeout await migrator.query("SET lock_timeout = '500ms'"); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-migrations-backups-rollbacks-incidents-0187" file="migrations-backups-rollbacks-incidents-lab.mjs" title="Complete migrations-backups-rollbacks-incidents-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // pg-lock-timeout-lab.mjs
 import { Client } from 'pg';
@@ -237,7 +331,7 @@ try {
   await migrator.end();
 }
 ```
-
+::::
 Expected output:
 
 ```text
@@ -271,6 +365,30 @@ Error code `55P03` (`lock_not_available`) is PostgreSQL doing exactly what we as
 4. **Postmortem Rewrite**: Rewrite this blame-oriented postmortem statement into a blameless systems-oriented finding + actionable engineering fix: *"Bob carelessly ran a migration during peak traffic without checking active queries and took down checkout."*
 
 ---
+
+::::exercise{id="ex-m11-expand-contract" type="your-turn" title="A new nullable column is deployed while old instances still serve traffic. Sequence the schema expansion, dual-compatible application release, backfill, and constraint tightening."}
+**Your task.** Old and new binaries overlap during a rolling deploy.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+Deploy the nullable column first because old binaries ignore it. Next deploy code that can read both representations and writes both fields, backfill old rows in bounded batches, verify that no row is missing the new values, then make the new fields required. At each rolling-release boundary, the schema accepts both old and new binaries. A rollback remains safe until the contract phase; before dropping old columns, confirm every live binary and rollback artifact uses the new fields.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
 
 ## References and Further Reading
 

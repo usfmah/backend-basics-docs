@@ -15,6 +15,8 @@ Never present an entire large file as a single unexplained code dump. Instead, c
 - **Before the code:** Explain what responsibility we are implementing, why it belongs in this architectural layer, what inputs/dependencies/outputs it takes, and which prior concepts it applies.
 - **After the code:** Explain how the mechanism works, why each key engineering decision was made, what assumptions/invariants it relies on, what happens on failure, how it integrates with earlier steps, and how to verify it locally.
 
+For files assembled across multiple blocks, add the same `part=<stable-id>` metadata to each fenced snippet in assembly order, for example ```` ```ts part=auth-service-lookup ````. State the destination and whether each block is appended, replaced, or inserted into a named method. The optional complete implementation uses the corresponding `file="..."` path. Validation concatenates the instructional parts in order and compares the result with the disclosed file, so edit both together when a solution changes the assembled source.
+
 ## 2. Interactive Exercise Directive Format
 
 Use CommonMark container directives (`::::exercise{...}` enclosing `:::hint{...}` and `:::solution`). Note that outer containers **must use four colons (`::::`)** and inner containers **three colons (`:::`)** so nested fenced code blocks (` ``` `) parse cleanly in the AST.
@@ -104,3 +106,5 @@ Run `cd platform && npm run validate` to verify:
 - Every instructional code block (outside `::::complete-implementation`, `:::solution`, and `mermaid`) stays within the incremental size limit (<= 40 lines).
 - Explanatory prose word count is measured separately from code words.
 - All internal `/lesson/<id>` links, DAG prerequisites, Mermaid diagrams, reference labs, SQL migrations, OpenAPI schema, and strict TypeScript compilation pass.
+
+For milestone integration checks, `cd platform && npm run test:guided` assembles the OpenAPI journey and standalone labs in a temporary directory. `npm run test:guided:postgres` additionally builds and tests the guided NestJS milestones against a disposable local PostgreSQL cluster. These scripts use temporary directories and never write to the personal DocuFlow application repository.

@@ -84,6 +84,106 @@ README.md
 
 Ensure your migration script `migrate.mjs` acquires a PostgreSQL transaction-scoped advisory lock (`pg_advisory_xact_lock`), sets a safe `lock_timeout` (from [Zero-Downtime Migrations, Backups, Rollbacks, and Incident Response](/lesson/migrations-backups-rollbacks-incidents)), and supports TLS when deploying to managed PostgreSQL:
 
+**Build `docuflow-docker-compose-cicd-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · import { Client } from 'pg';.** Add this immediately after the preceding part in `docuflow-docker-compose-cicd-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-docuflow-docker-compose-cicd-0087
+// migrate.mjs
+import { Client } from 'pg';
+import { readdir, readFile } from 'node:fs/promises';
+import process from 'node:process';
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  console.error('Fatal: DATABASE_URL is required to run migrations.');
+  process.exit(1);
+}
+
+const db = new Client({ connectionString });
+await db.connect();
+
+try {
+  await db.query('BEGIN');
+  await db.query("SET LOCAL lock_timeout = '5s'");
+  await db.query("SET LOCAL statement_timeout = '30s'");
+
+  // Serialize concurrent migration containers cleanly across replicas
+  await db.query('SELECT pg_advisory_xact_lock(84210)');
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+```
+
+**Check this part.** import { Client } from 'pg'; import { readdir, readFile } from 'node:fs/promises'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-docker-compose-cicd-0087-practice-1" type="testing-challenge" title="Verify the failure boundary in docuflow-docker-compose-cicd-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `docuflow-docker-compose-cicd-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · const files = (await readdir('migrations')).** Add this immediately after the preceding part in `docuflow-docker-compose-cicd-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-docuflow-docker-compose-cicd-0087
+  const files = (await readdir('migrations'))
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+
+  let appliedCount = 0;
+  for (const name of files) {
+    const res = await db.query(
+      'INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING',
+      [name],
+    );
+    if (res.rowCount === 1) {
+      const sql = await readFile(`migrations/${name}`, 'utf8');
+      await db.query(sql);
+      appliedCount += 1;
+      console.log(JSON.stringify({ event: 'migration_applied', file: name }));
+    }
+  }
+
+  await db.query('COMMIT');
+  console.log(
+    JSON.stringify({ event: 'migrations_complete', totalFiles: files.length, appliedCount }),
+  );
+} catch (err) {
+  await db.query('ROLLBACK').catch(() => {});
+  console.error(JSON.stringify({ event: 'migration_failed', error: err.message }));
+  process.exitCode = 1;
+} finally {
+  await db.end();
+}
+```
+
+**Check this part.** const files = (await readdir('migrations')) .filter((name) => name.endsWith('.sql')) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-docker-compose-cicd-0087" file="docuflow-docker-compose-cicd-lab.mjs" title="Complete docuflow-docker-compose-cicd-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // migrate.mjs
 import { Client } from 'pg';
@@ -143,7 +243,7 @@ try {
   await db.end();
 }
 ```
-
+::::
 Why `pg_advisory_xact_lock(84210)`? If two deployment pipelines or containers accidentally start `node migrate.mjs` at the same millisecond, the second session blocks politely until the first commits, then sees every migration already recorded in `schema_migrations` and exits `0` with `appliedCount: 0`.
 
 ---
@@ -251,6 +351,240 @@ Next, create `Caddyfile.local` to verify reverse proxy routing, SSE unbuffered s
 ```
 
 Now create `compose.prod.yaml` modeling a full, network-isolated production stack:
+
+**Build `compose.prod.yaml` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · compose.prod.yaml.** Add this immediately after the preceding part in `compose.prod.yaml`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0255
+# compose.prod.yaml
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-docuflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-docuflow}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docuflow} -d ${POSTGRES_DB:-docuflow}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      - internal
+
+```
+
+**Check this part.** image: postgres:17-alpine POSTGRES_USER: ${POSTGRES_USER:-docuflow} Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-docker-compose-cicd-0255-practice-1" type="testing-challenge" title="Verify the failure boundary in compose.prod.yaml"}
+**Your task.** Trace one success and one failure through the unit you just added to `compose.prod.yaml`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · image: redis:7-alpine.** Add this immediately after the preceding part in `compose.prod.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0255
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 192M
+    networks:
+      - internal
+
+```
+
+**Check this part.** command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--save", ""] test: ["CMD", "redis-cli", "ping"] Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · image: motoserver/moto:5.1.15.** Add this immediately after the preceding part in `compose.prod.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0255
+  s3:
+    image: motoserver/moto:5.1.15
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/')"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    networks:
+      - internal
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: docuflow:local
+    restart: "no"
+    command: ["node", "migrate.mjs"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-docuflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-docuflow}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+```
+
+**Check this part.** image: motoserver/moto:5.1.15 test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/')"] Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · image: docuflow:local.** Add this immediately after the preceding part in `compose.prod.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0255
+  api:
+    image: docuflow:local
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      BIND_HOST: 0.0.0.0
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      DATABASE_URL: postgres://${POSTGRES_USER:-docuflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-docuflow}
+      REDIS_URL: redis://cache:6379
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://s3:5000}
+      S3_BUCKET: ${S3_BUCKET:-docuflow-local}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-local}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-local}
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
+```
+
+**Check this part.** TRUST_PROXY: ${TRUST_PROXY:-1} DATABASE_URL: postgres://${POSTGRES_USER:-docuflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-docuflow} Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-docker-compose-cicd-0255-practice-2" type="testing-challenge" title="Verify the failure boundary in compose.prod.yaml"}
+**Your task.** Review the resource and failure paths assembled so far in `compose.prod.yaml`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · image: caddy:2.9-alpine.** Add this immediately after the preceding part in `compose.prod.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0255
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    networks:
+      - internal
+
+```
+
+**Check this part.** - ./Caddyfile.local:/etc/caddy/Caddyfile:ro condition: service_healthy Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · caddy_config.** Add this immediately after the preceding part in `compose.prod.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0255
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge
+```
+
+**Check this part.** The declarations and branch order above establish the data flow for the next part. Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-docker-compose-cicd-0255" file="compose.prod.yaml" title="Complete compose.prod.yaml reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```yaml
 # compose.prod.yaml
@@ -393,7 +727,7 @@ networks:
   internal:
     driver: bridge
 ```
-
+::::
 Look at the production hardening baked directly into `compose.prod.yaml`:
 - **`migrate` service with `condition: service_completed_successfully`**: The `api` container will not start until PostgreSQL is healthy *and* `node migrate.mjs` exits `0`.
 - **`init: true` + `read_only: true` + `no-new-privileges:true`**: Runs `tini` as PID 1, mounts the container root filesystem read-only (with a bounded 64 MB `/tmp` tmpfs), and blocks privilege escalation.
@@ -445,6 +779,204 @@ docuflow:local   ~230MB
 ## Step 6: Create `.github/workflows/ci.yml`
 
 Now codify every single release gate into `.github/workflows/ci.yml` so GitHub Actions verifies every push and pull request automatically:
+
+**Build `.github/workflows/ci.yml` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · .github/workflows/ci.yml.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0449
+# .github/workflows/ci.yml
+name: DocuFlow CI Release Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docuflow-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-code:
+    name: Typecheck, Build, and Production Dependency Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+```
+
+**Check this part.** name: DocuFlow CI Release Gates group: docuflow-ci-${{ github.ref }} Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-docker-compose-cicd-0449-practice-1" type="testing-challenge" title="Verify the failure boundary in ci.yml"}
+**Your task.** Trace one success and one failure through the unit you just added to `.github/workflows/ci.yml`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · - name: Install locked dependencies.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0449
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Compile production bundle
+        run: npm run build
+
+      - name: Validate OpenAPI 3.1 JSON syntax
+        run: node -e "const s = JSON.parse(require('node:fs').readFileSync('openapi.json','utf8')); if (!/^3\.1\./.test(s.openapi)) process.exit(1);"
+
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+```
+
+**Check this part.** - name: Install locked dependencies - name: TypeScript typecheck Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · integration-and-container.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0449
+  integration-and-container:
+    name: Real-Service Tests and Container Smoke Gate
+    needs: [verify-code]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgres://postgres:localonly@127.0.0.1:56432/docuflow
+      REDIS_URL: redis://127.0.0.1:56379
+      S3_ENDPOINT: http://127.0.0.1:59000
+      S3_BUCKET: docuflow-local
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      TRUST_PROXY: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Start PostgreSQL 17, Redis 7, and Moto S3
+        run: docker compose up -d --wait
+
+```
+
+**Check this part.** integration-and-container: name: Real-Service Tests and Container Smoke Gate Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-docker-compose-cicd-0449-practice-2" type="testing-challenge" title="Verify the failure boundary in ci.yml"}
+**Your task.** Review the resource and failure paths assembled so far in `.github/workflows/ci.yml`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · - name: Apply migrations cleanly and verify idempotency.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0449
+      - name: Apply migrations cleanly and verify idempotency
+        run: |
+          node migrate.mjs
+          node migrate.mjs
+
+      - name: Run full test suite (including production-readiness gate)
+        run: npm test
+
+      - name: Build and smoke-test full containerized production stack
+        run: |
+          cp .env.prod.example .env.prod
+          docker compose --env-file .env.prod -f compose.prod.yaml up -d --build --wait
+          curl -fsS http://127.0.0.1:8080/health/live
+          echo ""
+          curl -fsS http://127.0.0.1:8080/health/ready
+          echo ""
+          docker compose --env-file .env.prod -f compose.prod.yaml down -v
+
+      - name: Export immutable container artifact on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker build -t "docuflow:sha-${GITHUB_SHA::7}" .
+          docker save "docuflow:sha-${GITHUB_SHA::7}" | gzip > docuflow-image.tar.gz
+
+```
+
+**Check this part.** - name: Apply migrations cleanly and verify idempotency - name: Run full test suite (including production-readiness gate) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · - name: Upload immutable image artifact.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-docuflow-docker-compose-cicd-0449
+      - name: Upload immutable image artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: docuflow-image-${{ github.sha }}
+          path: docuflow-image.tar.gz
+          retention-days: 14
+
+      - name: Tear down local test services
+        if: always()
+        run: docker compose down -v
+```
+
+**Check this part.** - name: Upload immutable image artifact if: github.event_name == 'push' && github.ref == 'refs/heads/main' Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-docker-compose-cicd-0449" file=".github/workflows/ci.yml" title="Complete ci.yml reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```yaml
 # .github/workflows/ci.yml
@@ -558,7 +1090,7 @@ jobs:
         if: always()
         run: docker compose down -v
 ```
-
+::::
 ---
 
 ## Troubleshooting and Debugging Guide

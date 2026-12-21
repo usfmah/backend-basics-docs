@@ -127,6 +127,107 @@ api.docuflow.example {
 
 When using Nginx, you pair it with `certbot` for ACME renewal and must explicitly disable buffering on SSE routes and set HTTP/1.1 keep-alive headers:
 
+**Build `reverse-proxies-dns-tls-production-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · upstream docuflow_api {.** Add this immediately after the preceding part in `reverse-proxies-dns-tls-production-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```text part=guided-reverse-proxies-dns-tls-production-0130
+upstream docuflow_api {
+    server 127.0.0.1:3000;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name api.docuflow.example;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name api.docuflow.example;
+
+    ssl_certificate     /etc/letsencrypt/live/api.docuflow.example/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.docuflow.example/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    server_tokens off;
+
+    # Reject unexpectedly huge API bodies before touching Node.js
+    client_max_body_size 2m;
+
+```
+
+**Check this part.** server_name api.docuflow.example; return 301 https://$host$request_uri; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-reverse-proxies-dns-tls-production-0130-practice-1" type="testing-challenge" title="Verify the failure boundary in reverse-proxies-dns-tls-production-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `reverse-proxies-dns-tls-production-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · Dedicated SSE block: disable proxy buffering and extend read timeout.** Add this immediately after the preceding part in `reverse-proxies-dns-tls-production-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```text part=guided-reverse-proxies-dns-tls-production-0130
+    # Dedicated SSE block: disable proxy buffering and extend read timeout
+    location ~ ^/api/v1/workspaces/[^/]+/documents/[^/]+/events$ {
+        proxy_pass http://docuflow_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        chunked_transfer_encoding on;
+    }
+
+    location / {
+        proxy_pass http://docuflow_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+}
+```
+
+**Check this part.** Dedicated SSE block: disable proxy buffering and extend read timeout location ~ ^/api/v1/workspaces/[^/]+/documents/[^/]+/events$ { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-reverse-proxies-dns-tls-production-0130" file="reverse-proxies-dns-tls-production-lab.mjs" title="Complete reverse-proxies-dns-tls-production-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```text
 upstream docuflow_api {
     server 127.0.0.1:3000;
@@ -187,7 +288,7 @@ server {
     }
 }
 ```
-
+::::
 ### The SSE Proxy Buffering Pitfall (`X-Accel-Buffering: no`)
 
 By default, Nginx (and many cloud CDNs/proxies) buffer upstream HTTP responses into an in-memory 4 KB–8 KB buffer before flushing bytes to the client—an optimization that frees upstream app workers quickly on normal JSON APIs. For **Server-Sent Events (`text/event-stream`)**, each event is only ~80 bytes! Buffering holds dozens of real-time updates silently inside the proxy until the buffer fills or the connection times out.
@@ -250,6 +351,157 @@ Let's run a pure Node.js 24 experiment demonstrating right-to-left `X-Forwarded-
 - **Filename**: `proxy-trust-sse-lab.mjs`
 - **Dependencies**: Node.js 24 built-ins only (`node:http`, `node:assert/strict`)
 - **Command**: `node proxy-trust-sse-lab.mjs`
+
+**Build `reverse-proxies-dns-tls-production-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · proxy-trust-sse-lab.mjs.** Add this immediately after the preceding part in `reverse-proxies-dns-tls-production-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-reverse-proxies-dns-tls-production-0254
+// proxy-trust-sse-lab.mjs
+import http from 'node:http';
+import assert from 'node:assert/strict';
+
+/**
+ * Extracts client IP safely by counting exact trusted proxy hops from the RIGHT.
+ * Mirrors Express's `trust proxy = <number>` behavior.
+ */
+function extractClientIp(remoteAddress, xForwardedForHeader, trustedProxyHops) {
+  if (trustedProxyHops <= 0 || !xForwardedForHeader) {
+    return remoteAddress;
+  }
+  const chain = xForwardedForHeader
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  // Add the immediate TCP peer (the proxy) as the rightmost hop
+  const fullPath = [...chain, remoteAddress];
+  const clientIndex = Math.max(0, fullPath.length - 1 - trustedProxyHops);
+  return fullPath[clientIndex];
+}
+
+// 1. Unit-verify anti-spoofing logic
+const spoofedHeader = '1.2.3.4, 203.0.113.99';
+const proxySocketIp = '172.20.0.2';
+
+const naiveLeftmost = spoofedHeader.split(',')[0].trim();
+const safeOneHop = extractClientIp(proxySocketIp, spoofedHeader, 1);
+
+```
+
+**Check this part.** import http from 'node:http'; import assert from 'node:assert/strict'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-reverse-proxies-dns-tls-production-0254-practice-1" type="testing-challenge" title="Verify the failure boundary in reverse-proxies-dns-tls-production-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `reverse-proxies-dns-tls-production-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · assert.equal(naiveLeftmost, '1.2.3.4', 'Naive leftmost trusts attacker header');.** Add this immediately after the preceding part in `reverse-proxies-dns-tls-production-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-reverse-proxies-dns-tls-production-0254
+assert.equal(naiveLeftmost, '1.2.3.4', 'Naive leftmost trusts attacker header');
+assert.equal(safeOneHop, '203.0.113.99', '1-hop trust extracts true client IP appended by Caddy');
+console.log('[PASS] Anti-spoofing check: naive=%s vs safe(1 hop)=%s', naiveLeftmost, safeOneHop);
+
+// 2. Start a local backend demonstrating safe IP extraction and SSE anti-buffering headers
+const server = http.createServer((req, res) => {
+  const clientIp = extractClientIp(
+    req.socket.remoteAddress ?? 'unknown',
+    req.headers['x-forwarded-for'],
+    1,
+  );
+
+  if (req.url === '/whoami') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        clientIp,
+        proto: req.headers['x-forwarded-proto'] ?? 'http',
+      }),
+    );
+    return;
+  }
+
+```
+
+**Check this part.** assert.equal(naiveLeftmost, '1.2.3.4', 'Naive leftmost trusts attacker header'); assert.equal(safeOneHop, '203.0.113.99', '1-hop trust extracts true client IP appended by Caddy'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · if (req.url === '/events') {.** Add this immediately after the preceding part in `reverse-proxies-dns-tls-production-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-reverse-proxies-dns-tls-production-0254
+  if (req.url === '/events') {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      'x-accel-buffering': 'no',
+    });
+    res.write('event: status\ndata: {"status":"PROCESSING"}\n\n');
+    setTimeout(() => {
+      res.write('event: status\ndata: {"status":"INDEXED"}\n\n');
+      res.end();
+    }, 50);
+    return;
+  }
+
+  res.writeHead(404).end();
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+
+```
+
+**Check this part.** if (req.url === '/events') { 'content-type': 'text/event-stream; charset=utf-8', Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · Simulate a request arriving from Caddy where the attacker injected 1.2.3.4.** Add this immediately after the preceding part in `reverse-proxies-dns-tls-production-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-reverse-proxies-dns-tls-production-0254
+try {
+  // Simulate a request arriving from Caddy where the attacker injected 1.2.3.4
+  const whoamiRes = await fetch(`http://127.0.0.1:${port}/whoami`, {
+    headers: {
+      'x-forwarded-for': '1.2.3.4, 203.0.113.99',
+      'x-forwarded-proto': 'https',
+    },
+  });
+  const whoami = await whoamiRes.json();
+  assert.deepEqual(whoami, { clientIp: '203.0.113.99', proto: 'https' });
+  console.log('[PASS] /whoami behind 1 trusted proxy:', JSON.stringify(whoami));
+
+  // Verify SSE anti-buffering header and live chunk streaming
+  const sseRes = await fetch(`http://127.0.0.1:${port}/events`);
+  assert.equal(sseRes.headers.get('x-accel-buffering'), 'no');
+  const sseBody = await sseRes.text();
+  assert.ok(sseBody.includes('"INDEXED"'));
+  console.log('[PASS] /events sent X-Accel-Buffering: no and streamed terminal status');
+} finally {
+  server.close();
+}
+```
+
+**Check this part.** Simulate a request arriving from Caddy where the attacker injected 1.2.3.4 const whoamiRes = await fetch(`http://127.0.0.1:${port}/whoami`, { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-reverse-proxies-dns-tls-production-0254" file="reverse-proxies-dns-tls-production-lab.mjs" title="Complete reverse-proxies-dns-tls-production-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```js
 // proxy-trust-sse-lab.mjs
@@ -347,7 +599,7 @@ try {
   server.close();
 }
 ```
-
+::::
 Expected output:
 
 ```text

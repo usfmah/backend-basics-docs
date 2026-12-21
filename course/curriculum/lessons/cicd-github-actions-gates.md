@@ -113,6 +113,169 @@ A CI pipeline holds powerful credentials (registry push tokens, deployment keys)
 
 Below is a clean two-job GitHub Actions workflow separating fast static checks from real-service integration tests and container smoke verification:
 
+**Build `.github/workflows/ci.yml` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · .github/workflows/ci.yml.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-cicd-github-actions-gates-0116
+# .github/workflows/ci.yml
+name: CI Release Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-checks:
+    name: Typecheck, Lint, and Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install locked dependencies
+        run: npm ci
+
+```
+
+**Check this part.** group: ci-${{ github.ref }} name: Typecheck, Lint, and Security Audit Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-cicd-github-actions-gates-0116-practice-1" type="testing-challenge" title="Verify the failure boundary in ci.yml"}
+**Your task.** Trace one success and one failure through the unit you just added to `.github/workflows/ci.yml`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · - name: TypeScript typecheck.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-cicd-github-actions-gates-0116
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=high
+
+  integration-and-container:
+    name: Migrations, Integration Tests, and Container Smoke
+    needs: [static-checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgres://postgres:localonly@127.0.0.1:56432/docuflow
+      REDIS_URL: redis://127.0.0.1:56379
+      S3_ENDPOINT: http://127.0.0.1:59000
+      S3_BUCKET: docuflow-local
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install locked dependencies
+        run: npm ci
+
+```
+
+**Check this part.** - name: TypeScript typecheck - name: Production dependency audit Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · - name: Start PostgreSQL, Redis, and Moto S3.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-cicd-github-actions-gates-0116
+      - name: Start PostgreSQL, Redis, and Moto S3
+        run: docker compose up -d --wait
+
+      - name: Run migrations twice (clean apply + idempotency check)
+        run: |
+          node migrate.mjs
+          node migrate.mjs
+
+      - name: Run full test suite
+        run: npm test
+
+      - name: Build production Docker image
+        run: docker build -t "docuflow:sha-${GITHUB_SHA::7}" .
+
+      - name: Smoke test compiled container image
+        run: |
+          docker run -d --name docuflow-smoke \
+            --network host \
+            -e NODE_ENV=production \
+            -e PORT=3000 \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e REDIS_URL="$REDIS_URL" \
+            -e S3_ENDPOINT="$S3_ENDPOINT" \
+            -e S3_BUCKET="$S3_BUCKET" \
+            -e AWS_REGION="$AWS_REGION" \
+            -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
+            -e AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
+            "docuflow:sha-${GITHUB_SHA::7}"
+
+```
+
+**Check this part.** - name: Start PostgreSQL, Redis, and Moto S3 run: docker compose up -d --wait Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · for i in $(seq 1 20); do.** Add this immediately after the preceding part in `.github/workflows/ci.yml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-cicd-github-actions-gates-0116
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3000/health/ready; then
+              echo ""
+              echo "Container smoke test passed!"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs docuflow-smoke
+          exit 1
+
+      - name: Cleanup smoke container and services
+        if: always()
+        run: |
+          docker rm -f docuflow-smoke || true
+          docker compose down -v
+```
+
+**Check this part.** if curl -fsS http://127.0.0.1:3000/health/ready; then echo "Container smoke test passed!" Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-cicd-github-actions-gates-0116" file=".github/workflows/ci.yml" title="Complete ci.yml reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```yaml
 # .github/workflows/ci.yml
 name: CI Release Gates
@@ -221,7 +384,7 @@ jobs:
           docker rm -f docuflow-smoke || true
           docker compose down -v
 ```
-
+::::
 ---
 
 ## Executable Local Experiment: Local CI Gate Runner Script
@@ -231,6 +394,107 @@ You should never have to push 8 "fix CI" commits to GitHub just to see if your p
 - **Filename**: `scripts/local-ci-gate.mjs`
 - **Dependencies**: Node.js 24 built-ins only (`node:child_process`, `node:fs`)
 - **Command**: `node scripts/local-ci-gate.mjs`
+
+**Build `scripts/local-ci-gate.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · scripts/local-ci-gate.mjs.** Add this immediately after the preceding part in `scripts/local-ci-gate.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-cicd-github-actions-gates-0235
+// scripts/local-ci-gate.mjs
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import process from 'node:process';
+
+const gates = [
+  {
+    name: 'Verify lockfile exists',
+    check: () => {
+      if (!fs.existsSync('package-lock.json')) {
+        throw new Error('Missing package-lock.json; deterministic npm ci requires a lockfile');
+      }
+    },
+  },
+  {
+    name: 'Verify Node.js 24 runtime',
+    check: () => {
+      const major = Number(process.versions.node.split('.')[0]);
+      if (major < 24) {
+        throw new Error(`Expected Node.js 24+, found ${process.versions.node}`);
+      }
+    },
+  },
+  {
+    name: 'Verify no plaintext .env tracked in git',
+    cmd: 'git',
+    args: ['ls-files', '--error-unmatch', '.env'],
+    expectFailure: true,
+    failureMessage: '.env is tracked by Git! Remove it with git rm --cached .env and rotate secrets.',
+  },
+];
+```
+
+**Check this part.** scripts/local-ci-gate.mjs import { spawnSync } from 'node:child_process'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-cicd-github-actions-gates-0235-practice-1" type="testing-challenge" title="Verify the failure boundary in local-ci-gate.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `scripts/local-ci-gate.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · let failed = false;.** Add this immediately after the preceding part in `scripts/local-ci-gate.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-cicd-github-actions-gates-0235
+
+let failed = false;
+
+for (const gate of gates) {
+  const started = Date.now();
+  try {
+    if (gate.check) {
+      gate.check();
+    } else {
+      const result = spawnSync(gate.cmd, gate.args, { encoding: 'utf8' });
+      const succeeded = result.status === 0;
+      if (gate.expectFailure && succeeded) {
+        throw new Error(gate.failureMessage);
+      }
+      if (!gate.expectFailure && !succeeded) {
+        throw new Error(result.stderr || `Command exited with status ${result.status}`);
+      }
+    }
+    console.log(`[PASS] ${gate.name} (${Date.now() - started} ms)`);
+  } catch (err) {
+    failed = true;
+    console.error(`[FAIL] ${gate.name}: ${err.message}`);
+    break;
+  }
+}
+
+process.exit(failed ? 1 : 0);
+```
+
+**Check this part.** for (const gate of gates) { const started = Date.now(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-cicd-github-actions-gates-0235" file="scripts/local-ci-gate.mjs" title="Complete local-ci-gate.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```js
 // scripts/local-ci-gate.mjs
@@ -292,7 +556,7 @@ for (const gate of gates) {
 
 process.exit(failed ? 1 : 0);
 ```
-
+::::
 ### Expected Output (inside a clean Git project with Node 24 and `package-lock.json`)
 
 ```text

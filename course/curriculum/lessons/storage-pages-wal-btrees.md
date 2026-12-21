@@ -195,7 +195,11 @@ Let's write a standalone Node.js benchmark that simulates a 200,000-row table pa
 - **Dependencies:** Node.js 24 built-ins only (`node:perf_hooks`)
 - **Command:** `node btree-vs-heap-lab.mjs`
 
-```js
+**Assembly guide for `btree-vs-heap-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Assign each mock row a heap location and a lookup key.**
+
+```js part=build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs
 import { performance } from 'node:perf_hooks';
 
 const TOTAL_ROWS = 200_000;
@@ -217,7 +221,13 @@ for (let i = 0; i < TOTAL_ROWS; i += 1) {
   heapPages[pageIdx].push({ key, workspaceId, docId, title: `Document ${i}` });
   allKeys.push({ key, ctid: [pageIdx, slotIdx] });
 }
+```
 
+Inspect the first entry after a page boundary. A location identifies a page and slot. The counters model logical visits, so they cannot tell whether a physical disk was involved.
+
+**2 · Pack sorted entries into leaves and summarize child ranges up to one root.**
+
+```js part=build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs
 // Build a bottom-up static B+-Tree (leaf pages + internal levels)
 allKeys.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
@@ -243,7 +253,24 @@ function buildBTree(sortedEntries, fanout) {
   }
   return { root: level[0], height };
 }
+```
 
+Each separator is its child’s maximum. Check the last partial group. Dropping that group would make the greatest keys unreachable. A fanout above one is necessary for termination.
+
+::::exercise{id="build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs-3" type="your-turn" title="Count a sequential lookup"}
+
+Continue `btree-vs-heap-lab.mjs` at the current insertion point. Implement seqScan(targetKey) over heapPages, returning row and pagesRead. Stop on equality and report null after a complete miss.
+
+:::hint
+Count each page once before visiting its rows.
+:::
+
+:::hint
+Use nested loops with an early return. Keep the count for the missing-key path.
+:::
+
+:::solution
+```js part=build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs
 function seqScan(targetKey) {
   let pagesRead = 0;
   for (const page of heapPages) {
@@ -254,7 +281,15 @@ function seqScan(targetKey) {
   }
   return { row: null, pagesRead };
 }
+```
 
+Look up the first key and a missing one. The first visits one page, the second every page. Counting rows instead would exaggerate the cost of a sequential scan.
+:::
+::::
+
+**4 · Choose the first child whose upper bound can contain the requested key.**
+
+```js part=build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs
 function btreeLookup(tree, targetKey) {
   let node = tree.root;
   let pagesRead = 0;
@@ -271,7 +306,24 @@ function btreeLookup(tree, targetKey) {
     }
     node = node.children[lo];
   }
+```
 
+Equality goes left at a separator. Trace a target exactly equal to a child maximum. Moving right would lose a valid boundary key.
+
+::::exercise{id="build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs-5" type="your-turn" title="Finish a leaf lookup"}
+
+Continue `btree-vs-heap-lab.mjs` at the current insertion point. Binary search node.entries for targetKey. Count the leaf, then fetch heapPages using entry.ctid only on a hit. Return the same shape as seqScan and close the function.
+
+:::hint
+Each entry has key and ctid. The location contains page and slot indices.
+:::
+
+:::hint
+Advance past the midpoint after a mismatch. Count a second visit only when dereferencing the location.
+:::
+
+:::solution
+```js part=build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs
   // Search leaf page
   pagesRead += 1;
   let lo = 0;
@@ -290,7 +342,15 @@ function btreeLookup(tree, targetKey) {
   }
   return { row: null, pagesRead };
 }
+```
 
+Compare both functions on the greatest key and on a miss. A miss still visits the leaf but saves the heap lookup. A covering entry could save that lookup even on success at a storage cost.
+:::
+::::
+
+**6 · Compare logical work on identical input.**
+
+```js part=build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs
 const tree = buildBTree(allKeys, BTREE_FANOUT);
 const targetKey = 'ws_0412|doc_0189412';
 
@@ -306,6 +366,117 @@ console.log(`Seq Scan    -> found=${seq.row?.docId}, pagesRead=${seq.pagesRead},
 console.log(`B-Tree Scan -> found=${idx.row?.docId}, pagesRead=${idx.pagesRead}, time=${(t2 - t1).toFixed(3)} ms`);
 console.log(`I/O Reduction: ${(seq.pagesRead / idx.pagesRead).toFixed(1)}x fewer pages touched`);
 ```
+
+Record tree height and visits separately from timing. Construction is paid in advance. A faster single lookup cannot justify an index without considering maintenance.
+
+::::complete-implementation{id="build-storage-pages-wal-btrees-btree-vs-heap-lab-mjs" file="btree-vs-heap-lab.mjs" title="btree-vs-heap-lab.mjs" assembled="true"}
+```js
+import { performance } from 'node:perf_hooks';
+
+const TOTAL_ROWS = 200_000;
+const ROWS_PER_HEAP_PAGE = 40; // ~200 bytes/row inside an 8 KB heap page
+const BTREE_FANOUT = 128;
+
+// Build heap pages: array of pages, each containing up to 40 rows
+const heapPages = [];
+const allKeys = [];
+
+for (let i = 0; i < TOTAL_ROWS; i += 1) {
+  const workspaceId = `ws_${String(i % 500).padStart(4, '0')}`;
+  const docId = `doc_${String(i).padStart(7, '0')}`;
+  const key = `${workspaceId}|${docId}`;
+  const pageIdx = Math.floor(i / ROWS_PER_HEAP_PAGE);
+  if (!heapPages[pageIdx]) heapPages[pageIdx] = [];
+  const slotIdx = heapPages[pageIdx].length;
+
+  heapPages[pageIdx].push({ key, workspaceId, docId, title: `Document ${i}` });
+  allKeys.push({ key, ctid: [pageIdx, slotIdx] });
+}
+// Build a bottom-up static B+-Tree (leaf pages + internal levels)
+allKeys.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+
+function buildBTree(sortedEntries, fanout) {
+  let level = [];
+  for (let i = 0; i < sortedEntries.length; i += fanout) {
+    level.push({ isLeaf: true, entries: sortedEntries.slice(i, i + fanout) });
+  }
+  let height = 1;
+  while (level.length > 1) {
+    const parents = [];
+    for (let i = 0; i < level.length; i += fanout) {
+      const children = level.slice(i, i + fanout);
+      const maxKeys = children.map((child) =>
+        child.isLeaf
+          ? child.entries[child.entries.length - 1].key
+          : child.maxKeys[child.maxKeys.length - 1],
+      );
+      parents.push({ isLeaf: false, children, maxKeys });
+    }
+    level = parents;
+    height += 1;
+  }
+  return { root: level[0], height };
+}
+function seqScan(targetKey) {
+  let pagesRead = 0;
+  for (const page of heapPages) {
+    pagesRead += 1;
+    for (const row of page) {
+      if (row.key === targetKey) return { row, pagesRead };
+    }
+  }
+  return { row: null, pagesRead };
+}
+function btreeLookup(tree, targetKey) {
+  let node = tree.root;
+  let pagesRead = 0;
+
+  while (!node.isLeaf) {
+    pagesRead += 1;
+    // Binary search separator keys inside this 8 KB internal page
+    let lo = 0;
+    let hi = node.maxKeys.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (node.maxKeys[mid] < targetKey) lo = mid + 1;
+      else hi = mid;
+    }
+    node = node.children[lo];
+  }
+  // Search leaf page
+  pagesRead += 1;
+  let lo = 0;
+  let hi = node.entries.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const entry = node.entries[mid];
+    if (entry.key === targetKey) {
+      // Fetch the single heap page using the CTID
+      pagesRead += 1;
+      const [pageIdx, slotIdx] = entry.ctid;
+      return { row: heapPages[pageIdx][slotIdx], pagesRead };
+    }
+    if (entry.key < targetKey) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return { row: null, pagesRead };
+}
+const tree = buildBTree(allKeys, BTREE_FANOUT);
+const targetKey = 'ws_0412|doc_0189412';
+
+const t0 = performance.now();
+const seq = seqScan(targetKey);
+const t1 = performance.now();
+const idx = btreeLookup(tree, targetKey);
+const t2 = performance.now();
+
+console.log(`Dataset: ${TOTAL_ROWS.toLocaleString()} rows across ${heapPages.length.toLocaleString()} heap pages`);
+console.log(`B-Tree height: ${tree.height} levels (fan-out ${BTREE_FANOUT})`);
+console.log(`Seq Scan    -> found=${seq.row?.docId}, pagesRead=${seq.pagesRead}, time=${(t1 - t0).toFixed(3)} ms`);
+console.log(`B-Tree Scan -> found=${idx.row?.docId}, pagesRead=${idx.pagesRead}, time=${(t2 - t1).toFixed(3)} ms`);
+console.log(`I/O Reduction: ${(seq.pagesRead / idx.pagesRead).toFixed(1)}x fewer pages touched`);
+```
+::::
 
 ### Expected Output
 

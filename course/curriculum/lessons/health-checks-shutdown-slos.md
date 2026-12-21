@@ -100,6 +100,247 @@ Let's verify this shutdown sequence directly in Node.js 24. This standalone scri
 
 Save as `graceful-shutdown-lab.mjs` (uses **Node.js 24 built-ins only**):
 
+**Build `graceful-shutdown-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · graceful-shutdown-lab.mjs.** Add this immediately after the preceding part in `graceful-shutdown-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-health-checks-shutdown-slos-0103
+// graceful-shutdown-lab.mjs
+// Run with: node graceful-shutdown-lab.mjs
+import http from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+
+class FakeDbPool {
+  constructor() {
+    this.closed = false;
+    this.queriesCompleted = 0;
+  }
+
+  async query(sql, latencyMs = 20) {
+    if (this.closed) {
+      throw new Error(`Query failed: pool already closed (${sql})`);
+    }
+    await delay(latencyMs);
+    this.queriesCompleted++;
+    return { rows: [{ ok: 1 }] };
+  }
+
+  async end() {
+    this.closed = true;
+    console.log('[shutdown] 4. PostgreSQL pool closed cleanly');
+  }
+}
+
+```
+
+**Check this part.** graceful-shutdown-lab.mjs Run with: node graceful-shutdown-lab.mjs Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-health-checks-shutdown-slos-0103-practice-1" type="testing-challenge" title="Verify the failure boundary in graceful-shutdown-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `graceful-shutdown-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · class FakeWorker {.** Add this immediately after the preceding part in `graceful-shutdown-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-health-checks-shutdown-slos-0103
+class FakeWorker {
+  constructor(db) {
+    this.db = db;
+    this.stopped = false;
+    this.activeTick = null;
+    this.timer = null;
+  }
+
+  start() {
+    this.timer = setInterval(() => {
+      if (this.stopped || this.activeTick) return;
+      this.activeTick = this.runTick().finally(() => {
+        this.activeTick = null;
+      });
+    }, 60);
+  }
+
+  async runTick() {
+    console.log('[worker] Claimed job tick');
+    await this.db.query('UPDATE documents SET status = INDEXED', 140);
+    console.log('[worker] Finished job tick cleanly');
+  }
+
+```
+
+**Check this part.** this.timer = setInterval(() => { if (this.stopped || this.activeTick) return; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · async shutdown() {.** Add this immediately after the preceding part in `graceful-shutdown-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-health-checks-shutdown-slos-0103
+  async shutdown() {
+    this.stopped = true;
+    if (this.timer) clearInterval(this.timer);
+    if (this.activeTick) {
+      console.log('[shutdown] 3. Waiting for active worker tick to finish...');
+      await this.activeTick;
+    }
+    console.log('[shutdown] 3. Background worker stopped cleanly');
+  }
+}
+
+const db = new FakeDbPool();
+const worker = new FakeWorker(db);
+let isShuttingDown = false;
+
+const server = http.createServer(async (req, res) => {
+  if (req.url === '/health/live') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'live' }));
+    return;
+  }
+
+```
+
+**Check this part.** if (this.timer) clearInterval(this.timer); console.log('[shutdown] 3. Waiting for active worker tick to finish...'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · if (req.url === '/health/ready') {.** Add this immediately after the preceding part in `graceful-shutdown-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-health-checks-shutdown-slos-0103
+  if (req.url === '/health/ready') {
+    if (isShuttingDown) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'shutting_down' }));
+      return;
+    }
+    try {
+      await db.query('SELECT 1', 10);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ready' }));
+    } catch {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'unhealthy' }));
+    }
+    return;
+  }
+
+  if (req.url === '/process') {
+    await db.query('INSERT INTO documents ...', 180);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ saved: true }));
+    return;
+  }
+
+  res.writeHead(404).end();
+});
+
+```
+
+**Check this part.** if (req.url === '/health/ready') { res.writeHead(503, { 'Content-Type': 'application/json' }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-health-checks-shutdown-slos-0103-practice-2" type="testing-challenge" title="Verify the failure boundary in graceful-shutdown-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `graceful-shutdown-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · async function gracefulShutdown(signal) {.** Add this immediately after the preceding part in `graceful-shutdown-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-health-checks-shutdown-slos-0103
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  console.log(`\n[shutdown] 1. Received ${signal}; marking /health/ready as 503`);
+  isShuttingDown = true;
+
+  // Give load balancer a brief moment to observe 503 (shortened for lab)
+  await delay(40);
+
+  console.log('[shutdown] 2. Closing HTTP server & draining in-flight requests...');
+  const httpClosed = new Promise((resolve, reject) => {
+    server.close((err) => (err ? reject(err) : resolve()));
+  });
+  server.closeIdleConnections();
+
+  await Promise.all([httpClosed, worker.shutdown()]);
+  console.log('[shutdown] 2. All in-flight HTTP requests drained');
+
+  await db.end();
+  console.log(`[shutdown] 5. Done! Total DB queries succeeded: ${db.queriesCompleted}`);
+}
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const baseUrl = `http://127.0.0.1:${port}`;
+worker.start();
+
+```
+
+**Check this part.** async function gracefulShutdown(signal) { if (isShuttingDown) return; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · Wait for worker to start a tick, then fire 3 in-flight HTTP requests.** Add this immediately after the preceding part in `graceful-shutdown-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-health-checks-shutdown-slos-0103
+// Wait for worker to start a tick, then fire 3 in-flight HTTP requests
+await delay(80);
+const inFlightRequests = [
+  fetch(`${baseUrl}/process`),
+  fetch(`${baseUrl}/process`),
+  fetch(`${baseUrl}/process`),
+];
+
+// Trigger shutdown while requests & worker tick are mid-flight
+await delay(30);
+const shutdownPromise = gracefulShutdown('SIGTERM');
+
+// Probe readiness during shutdown window
+const readyDuringShutdown = await fetch(`${baseUrl}/health/ready`);
+console.log(`[probe] /health/ready during shutdown -> HTTP ${readyDuringShutdown.status}`);
+
+const results = await Promise.all(inFlightRequests);
+console.log(
+  `[clients] In-flight /process statuses: ${results.map((r) => r.status).join(', ')}`,
+);
+
+await shutdownPromise;
+```
+
+**Check this part.** Wait for worker to start a tick, then fire 3 in-flight HTTP requests const inFlightRequests = [ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-health-checks-shutdown-slos-0103" file="graceful-shutdown-lab.mjs" title="Complete graceful-shutdown-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // graceful-shutdown-lab.mjs
 // Run with: node graceful-shutdown-lab.mjs
@@ -248,7 +489,7 @@ console.log(
 
 await shutdownPromise;
 ```
-
+::::
 Run the lab:
 
 ```bash

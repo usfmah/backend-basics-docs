@@ -362,6 +362,52 @@ Look closely at those fields:
 
 ---
 
+::::exercise{id="ex-m11-container-layer" type="predict-output" title="Predict the image effect of copying package manifests and installing dependencies before copying frequently edited source. Explain what invalidates the dependency layer."}
+**Your task.** Docker reuses a layer when its instruction and inputs remain unchanged.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+Copy the package manifest and lockfile before application source. A source-only change can reuse the installed dependency layer, while a manifest or lockfile change invalidates it. Build twice and compare the dependency step. A mutable base tag or changed build arguments can still invalidate other layers.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
+
+::::exercise{id="ex-m11-compose-ports" type="design-challenge" title="Choose which production ports to publish"}
+**Your task.** A deployment contains Caddy, the API, and PostgreSQL. Decide which host ports each service publishes and explain how the API reaches PostgreSQL.
+
+**Constraints.** Only public HTTP and HTTPS traffic should enter from the internet. Keep database access available to the API.
+
+**Acceptance criteria.** Identify the public service, the private service network, and one check that confirms the database port is not publicly reachable.
+
+:::hint{title="Separate public and service networks"}
+Publish host ports only on the edge proxy. Containers on one private network can still reach each other by service name.
+:::
+
+:::hint{title="Check from outside the host"}
+Inspect published port mappings and attempt a connection to the database port from another machine.
+:::
+
+:::solution
+Publish ports 80 and 443 on Caddy. Put Caddy and the API on an application network, then put the API and PostgreSQL on a private data network. Publish no host port for either the API or database. The API connects to the PostgreSQL service name and container port 5432. Inspect docker compose port output and confirm an external connection to the host’s database port fails.
+
+**Trade-off.** Host-local administration needs a controlled tunnel or private network path. Publishing the port for convenience would widen the reachable surface.
+:::
+::::
+
 ## References and Further Reading
 
 - [Docker Documentation: Multi-Stage Builds](https://docs.docker.com/build/building/multi-stage/)

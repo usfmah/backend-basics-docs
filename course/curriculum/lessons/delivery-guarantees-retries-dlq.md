@@ -205,6 +205,206 @@ Let's run a self-contained Node.js 24 experiment proving two things:
 
 Create `retry-jitter-idempotency.mjs`:
 
+**Build `retry-jitter-idempotency.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · retry-jitter-idempotency.mjs.** Add this immediately after the preceding part in `retry-jitter-idempotency.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-delivery-guarantees-retries-dlq-0208
+// retry-jitter-idempotency.mjs
+// Dependencies: Node.js 24 built-ins only
+// Run: node retry-jitter-idempotency.mjs
+
+function deterministicBackoff(attempt, baseMs = 100, capMs = 2000) {
+  return Math.min(capMs, baseMs * 2 ** (attempt - 1));
+}
+
+function fullJitterBackoff(attempt, baseMs = 100, capMs = 2000) {
+  const ceil = deterministicBackoff(attempt, baseMs, capMs);
+  return Math.floor(Math.random() * (ceil + 1));
+}
+
+function summarizeBuckets(delays, bucketSizeMs = 100) {
+  const buckets = new Map();
+  for (const d of delays) {
+    const b = Math.floor(d / bucketSizeMs) * bucketSizeMs;
+    buckets.set(b, (buckets.get(b) ?? 0) + 1);
+  }
+  const peak = Math.max(...buckets.values());
+  return { distinctBuckets: buckets.size, maxRetriesInSingle100msWindow: peak };
+}
+
+console.log('=== Part 1: Retry Storm Comparison (200 simultaneous failures on attempt 4) ===');
+const detDelays = Array.from({ length: 200 }, () => deterministicBackoff(4));
+const jitDelays = Array.from({ length: 200 }, () => fullJitterBackoff(4));
+console.table([
+  { strategy: 'Deterministic Exponential', ...summarizeBuckets(detDelays) },
+  { strategy: 'Exponential + Full Jitter', ...summarizeBuckets(jitDelays) },
+]);
+
+```
+
+**Check this part.** retry-jitter-idempotency.mjs Dependencies: Node.js 24 built-ins only Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-delivery-guarantees-retries-dlq-0208-practice-1" type="testing-challenge" title="Verify the failure boundary in retry-jitter-idempotency.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `retry-jitter-idempotency.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · - Part 2: At-Least-Once Worker with Idempotent Ledger & DLQ ---.** Add this immediately after the preceding part in `retry-jitter-idempotency.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-delivery-guarantees-retries-dlq-0208
+// --- Part 2: At-Least-Once Worker with Idempotent Ledger & DLQ ---
+
+class TransientError extends Error {
+  retryable = true;
+}
+class PermanentError extends Error {
+  retryable = false;
+}
+
+const MAX_ATTEMPTS = 3;
+const processedJobIds = new Set(); // Simulates UNIQUE(job_id) ledger table
+const ledgerEntries = [];          // External side effects applied
+const dlq = [];                    // Dead-Letter Queue
+
+const jobs = [
+  { id: 'job_ok_with_lost_ack', type: 'lost_ack_once', attempts: 0, failCount: 0 },
+  { id: 'job_flaky_s3', type: 'transient_twice', attempts: 0, failCount: 0 },
+  { id: 'job_corrupt_pdf', type: 'poison_pill', attempts: 0, failCount: 0 },
+  { id: 'job_always_503', type: 'transient_forever', attempts: 0, failCount: 0 },
+];
+
+function runWorkerTick(job) {
+  job.attempts += 1;
+
+  // Idempotent guard: if already recorded in ledger, ACK immediately with no duplicate side effect
+  if (processedJobIds.has(job.id)) {
+    return { status: 'ACK_IDEMPOTENT_NOOP', attempt: job.attempts };
+  }
+
+```
+
+**Check this part.** - Part 2: At-Least-Once Worker with Idempotent Ledger & DLQ --- class TransientError extends Error { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · if (job.type === 'poison_pill') {.** Add this immediately after the preceding part in `retry-jitter-idempotency.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-delivery-guarantees-retries-dlq-0208
+  try {
+    if (job.type === 'poison_pill') {
+      throw new PermanentError('INVALID_PDF_HEADER: missing %PDF- magic bytes');
+    }
+    if (job.type === 'transient_twice' && job.attempts <= 2) {
+      throw new TransientError('S3_503_SLOWDOWN: temporary backend throttle');
+    }
+    if (job.type === 'transient_forever') {
+      throw new TransientError('S3_ETIMEDOUT: socket timed out');
+    }
+
+    // Apply side effect + record in idempotency ledger atomically
+    processedJobIds.add(job.id);
+    ledgerEntries.push({ jobId: job.id, appliedAtAttempt: job.attempts });
+
+    // Simulate worker crashing AFTER side effect committed, BEFORE ACK reached queue
+    if (job.type === 'lost_ack_once' && job.attempts === 1) {
+      return { status: 'CRASHED_BEFORE_ACK', attempt: job.attempts };
+    }
+
+```
+
+**Check this part.** if (job.type === 'poison_pill') { throw new PermanentError('INVALID_PDF_HEADER: missing %PDF- magic bytes'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-delivery-guarantees-retries-dlq-0208-practice-2" type="testing-challenge" title="Verify the failure boundary in retry-jitter-idempotency.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `retry-jitter-idempotency.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · return { status: 'ACK_DONE', attempt: job.attempts };.** Add this immediately after the preceding part in `retry-jitter-idempotency.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-delivery-guarantees-retries-dlq-0208
+    return { status: 'ACK_DONE', attempt: job.attempts };
+  } catch (err) {
+    if (!err.retryable || job.attempts >= MAX_ATTEMPTS) {
+      dlq.push({
+        jobId: job.id,
+        attempts: job.attempts,
+        retryable: Boolean(err.retryable),
+        reason: err.message,
+      });
+      return { status: 'MOVED_TO_DLQ', attempt: job.attempts, reason: err.message };
+    }
+    const delayMs = fullJitterBackoff(job.attempts, 50, 500);
+    return { status: 'RETRY_SCHEDULED', attempt: job.attempts, delayMs };
+  }
+}
+
+console.log('\n=== Part 2: At-Least-Once Delivery + Idempotency + DLQ Trace ===');
+const queue = [...jobs];
+while (queue.length > 0) {
+  const job = queue.shift();
+  const outcome = runWorkerTick(job);
+  console.log(`${job.id.padEnd(22)} ->`, outcome);
+  if (outcome.status === 'RETRY_SCHEDULED' || outcome.status === 'CRASHED_BEFORE_ACK') {
+    queue.push(job); // Redelivered by broker
+  }
+}
+
+console.log('\nApplied side effects (must have ZERO duplicates):');
+console.table(ledgerEntries);
+
+```
+
+**Check this part.** return { status: 'ACK_DONE', attempt: job.attempts }; if (!err.retryable || job.attempts >= MAX_ATTEMPTS) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · console.log('Dead-Letter Queue contents:');.** Add this immediately after the preceding part in `retry-jitter-idempotency.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-delivery-guarantees-retries-dlq-0208
+console.log('Dead-Letter Queue contents:');
+console.table(dlq);
+```
+
+**Check this part.** console.log('Dead-Letter Queue contents:'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-delivery-guarantees-retries-dlq-0208" file="retry-jitter-idempotency.mjs" title="Complete retry-jitter-idempotency.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // retry-jitter-idempotency.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -319,7 +519,7 @@ console.table(ledgerEntries);
 console.log('Dead-Letter Queue contents:');
 console.table(dlq);
 ```
-
+::::
 Run it:
 
 ```bash

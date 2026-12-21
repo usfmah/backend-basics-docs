@@ -202,7 +202,11 @@ Let's run a standalone Node.js 24 script that demonstrates how a missing `worksp
 **Filename:** `rbac-multitenancy-lab.mjs`
 **Dependencies:** Node.js 24 built-ins only (`node:assert/strict`)
 
-```js
+**Assembly guide for `rbac-multitenancy-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Model memberships separately from documents and map roles to operations.**
+
+```js part=build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs
 import assert from 'node:assert/strict';
 
 // Simulated relational tables
@@ -222,7 +226,13 @@ const ROLE_CAPABILITIES = {
   writer: new Set(['documents:read', 'documents:write']),
   admin: new Set(['documents:read', 'documents:write', 'workspace:admin']),
 };
+```
 
+Choose one user with access to only one tenant. Trace which operations the role grants before considering any particular document ID.
+
+**2 · Resolve the caller’s workspace permissions before repository access.**
+
+```js part=build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs
 function authorizeWorkspace(userId, workspaceId, requiredCapability) {
   const membership = memberships.find(
     (m) => m.userId === userId && m.workspaceId === workspaceId
@@ -242,12 +252,37 @@ function authorizeWorkspace(userId, workspaceId, requiredCapability) {
 function findDocumentVulnerable(documentId) {
   return documents.find((d) => d.id === documentId) ?? null;
 }
+```
 
+An existing membership must carry the requested capability. Compare a missing membership with a nonexistent workspace. Inspect the intentionally unsafe ID-only lookup below the guard.
+
+::::exercise{id="build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs-3" type="your-turn" title="Correct the object lookup"}
+
+Continue `rbac-multitenancy-lab.mjs` at the current insertion point. Implement findDocumentScoped(workspaceId, documentId) over documents. Return the matching record or null. A valid ID in another tenant must be indistinguishable from a missing ID.
+
+:::hint
+Passing the guard only establishes access to the route workspace.
+:::
+
+:::hint
+Use both comparisons in the same find predicate. Coalesce an absent result to null.
+:::
+
+:::solution
+```js part=build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs
 // SAFE repository: enforces mandatory workspace_id scoping
 function findDocumentScoped(workspaceId, documentId) {
   return documents.find((d) => d.workspaceId === workspaceId && d.id === documentId) ?? null;
 }
+```
 
+Run the paired requests below. The unsafe branch returns a foreign object. The scoped branch must hide it without a second authorization query. The same condition belongs on updates and deletes.
+:::
+::::
+
+**4 · Run one request through the unsafe and corrected paths.**
+
+```js part=build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs
 function handleGetDocument({ userId, workspaceId, documentId, useSafeRepo }) {
   const decision = authorizeWorkspace(userId, workspaceId, 'documents:read');
   if (!decision.allowed) {
@@ -281,7 +316,13 @@ const blocked = handleGetDocument({
 });
 console.log('Tenant-scoped repo (BOLA blocked):', blocked.status, blocked.body);
 assert.equal(blocked.status, 404);
+```
 
+Hold all three identifiers fixed. Changing only the lookup distinguishes object-level enforcement from the role decision. Inspect which outcome the caller can observe.
+
+**5 · Test permission differences within a single tenant.**
+
+```js part=build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs
 // 3. Reader cannot mutate documents in their own workspace (403)
 const readerWrite = authorizeWorkspace('usr_bob', 'ws_acme', 'documents:write');
 assert.equal(readerWrite.allowed, false);
@@ -298,13 +339,135 @@ console.log('Writer admin action denied:', writerAdmin);
 const adminAllowed = authorizeWorkspace('usr_alice', 'ws_acme', 'workspace:admin');
 assert.equal(adminAllowed.allowed, true);
 console.log('Admin action allowed:', adminAllowed);
+```
 
+A reader should fail a mutation while a higher role succeeds only within its authorized scope. Changing the requested operation isolates role logic from object lookup.
+
+::::exercise{id="build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs-6" type="testing-challenge" title="Check disclosure through role errors"}
+
+Continue `rbac-multitenancy-lab.mjs` at the current insertion point. Call authorizeWorkspace for usr_carol with documents:read in ws_acme and ws_nonexistent. Assert deep equality of the outcomes and report the result.
+
+:::hint
+Use the same caller and operation so only workspace existence changes.
+:::
+
+:::hint
+Compare the full objects with assert.deepEqual instead of just their status numbers.
+:::
+
+:::solution
+```js part=build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs
 // 6. Non-member querying existing vs non-existent workspace gets identical 403
 const probeExisting = authorizeWorkspace('usr_carol', 'ws_acme', 'documents:read');
 const probeMissing = authorizeWorkspace('usr_carol', 'ws_nonexistent', 'documents:read');
 assert.deepEqual(probeExisting, probeMissing);
 console.log('Identical 403 for unauthorized and non-existent workspaces:', probeExisting);
 ```
+
+The two denials should both produce the same 403 details. Different messages could still disclose workspace existence. This assertion covers the returned objects only, leaving timing and transport headers outside its scope.
+:::
+::::
+
+::::complete-implementation{id="build-rbac-multitenancy-isolation-rbac-multitenancy-lab-mjs" file="rbac-multitenancy-lab.mjs" title="rbac-multitenancy-lab.mjs" assembled="true"}
+```js
+import assert from 'node:assert/strict';
+
+// Simulated relational tables
+const memberships = [
+  { userId: 'usr_alice', workspaceId: 'ws_acme', role: 'admin' },
+  { userId: 'usr_bob', workspaceId: 'ws_acme', role: 'reader' },
+  { userId: 'usr_carol', workspaceId: 'ws_globex', role: 'writer' },
+];
+
+const documents = [
+  { id: 'doc_101', workspaceId: 'ws_acme', title: 'Acme Q4 Board Deck' },
+  { id: 'doc_202', workspaceId: 'ws_globex', title: 'Globex Pricing Draft' },
+];
+
+const ROLE_CAPABILITIES = {
+  reader: new Set(['documents:read']),
+  writer: new Set(['documents:read', 'documents:write']),
+  admin: new Set(['documents:read', 'documents:write', 'workspace:admin']),
+};
+function authorizeWorkspace(userId, workspaceId, requiredCapability) {
+  const membership = memberships.find(
+    (m) => m.userId === userId && m.workspaceId === workspaceId
+  );
+  // Same 403 error whether workspace doesn't exist or user isn't a member (prevents enumeration)
+  if (!membership) {
+    return { allowed: false, status: 403, reason: 'Forbidden' };
+  }
+  const caps = ROLE_CAPABILITIES[membership.role];
+  if (!caps?.has(requiredCapability)) {
+    return { allowed: false, status: 403, reason: 'Insufficient workspace role' };
+  }
+  return { allowed: true, role: membership.role };
+}
+
+// VULNERABLE repository: forgets workspace_id predicate!
+function findDocumentVulnerable(documentId) {
+  return documents.find((d) => d.id === documentId) ?? null;
+}
+// SAFE repository: enforces mandatory workspace_id scoping
+function findDocumentScoped(workspaceId, documentId) {
+  return documents.find((d) => d.workspaceId === workspaceId && d.id === documentId) ?? null;
+}
+function handleGetDocument({ userId, workspaceId, documentId, useSafeRepo }) {
+  const decision = authorizeWorkspace(userId, workspaceId, 'documents:read');
+  if (!decision.allowed) {
+    return { status: decision.status, body: { error: decision.reason } };
+  }
+  const doc = useSafeRepo
+    ? findDocumentScoped(workspaceId, documentId)
+    : findDocumentVulnerable(documentId);
+  if (!doc) {
+    return { status: 404, body: { error: 'Document not found' } };
+  }
+  return { status: 200, body: doc };
+}
+
+// 1. Demonstrate BOLA cross-tenant leak when SQL omits workspace_id
+const leaked = handleGetDocument({
+  userId: 'usr_carol',       // Writer in ws_globex
+  workspaceId: 'ws_globex',  // Carol passes her own workspace in URL!
+  documentId: 'doc_101',     // Belongs to ws_acme!
+  useSafeRepo: false,
+});
+console.log('Vulnerable repo (BOLA leak!):', leaked.status, leaked.body.title);
+assert.equal(leaked.status, 200);
+
+// 2. Same attack against tenant-scoped repository returns 404 (leaks zero info)
+const blocked = handleGetDocument({
+  userId: 'usr_carol',
+  workspaceId: 'ws_globex',
+  documentId: 'doc_101',
+  useSafeRepo: true,
+});
+console.log('Tenant-scoped repo (BOLA blocked):', blocked.status, blocked.body);
+assert.equal(blocked.status, 404);
+// 3. Reader cannot mutate documents in their own workspace (403)
+const readerWrite = authorizeWorkspace('usr_bob', 'ws_acme', 'documents:write');
+assert.equal(readerWrite.allowed, false);
+assert.equal(readerWrite.status, 403);
+console.log('Reader write denied:', readerWrite);
+
+// 4. Writer cannot access workspace admin settings (403)
+const writerAdmin = authorizeWorkspace('usr_carol', 'ws_globex', 'workspace:admin');
+assert.equal(writerAdmin.allowed, false);
+assert.equal(writerAdmin.status, 403);
+console.log('Writer admin action denied:', writerAdmin);
+
+// 5. Admin can perform workspace admin actions
+const adminAllowed = authorizeWorkspace('usr_alice', 'ws_acme', 'workspace:admin');
+assert.equal(adminAllowed.allowed, true);
+console.log('Admin action allowed:', adminAllowed);
+// 6. Non-member querying existing vs non-existent workspace gets identical 403
+const probeExisting = authorizeWorkspace('usr_carol', 'ws_acme', 'documents:read');
+const probeMissing = authorizeWorkspace('usr_carol', 'ws_nonexistent', 'documents:read');
+assert.deepEqual(probeExisting, probeMissing);
+console.log('Identical 403 for unauthorized and non-existent workspaces:', probeExisting);
+```
+::::
 
 **Command:**
 

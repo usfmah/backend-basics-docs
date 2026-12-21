@@ -188,6 +188,290 @@ Before connecting to a live Redis 7 container in [Standalone Lab: Building a Bul
 
 Create `bullmq-lua-model.mjs`:
 
+**Build `bullmq-lua-model.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 7 · bullmq-lua-model.mjs.** Add this immediately after the preceding part in `bullmq-lua-model.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-redis-queues-bullmq-architecture-0191
+// bullmq-lua-model.mjs
+// Dependencies: Node.js 24 built-ins only
+// Run: node bullmq-lua-model.mjs
+
+import { randomUUID } from 'node:crypto';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+class MiniRedisBullMQ {
+  constructor(queueName) {
+    this.prefix = `bull:${queueName}`;
+    this.nextId = 0;
+    this.hashes = new Map();     // bull:<q>:<id> -> Hash
+    this.wait = [];              // List: bull:<q>:wait
+    this.active = [];            // List: bull:<q>:active
+    this.delayed = [];           // ZSET: [{ id, score: runAtMs }]
+    this.completed = [];         // ZSET: [{ id, score: finishedAt }]
+    this.failed = [];            // ZSET: [{ id, score: finishedAt }]
+    this.locks = new Map();      // bull:<q>:<id>:lock -> { token, expiresAt }
+  }
+
+```
+
+**Check this part.** Dependencies: Node.js 24 built-ins only Run: node bullmq-lua-model.mjs Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-redis-queues-bullmq-architecture-0191-practice-1" type="testing-challenge" title="Verify the failure boundary in bullmq-lua-model.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `bullmq-lua-model.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 7 · Atomic Lua Script 1: addJob.** Add this immediately after the preceding part in `bullmq-lua-model.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-redis-queues-bullmq-architecture-0191
+  // Atomic Lua Script 1: addJob
+  luaAddJob(name, data, opts = {}) {
+    const id = String(++this.nextId);
+    const now = Date.now();
+    const jobHash = {
+      id,
+      name,
+      data: JSON.stringify(data),
+      attempts: opts.attempts ?? 3,
+      attemptsMade: 0,
+      stalledCount: 0,
+      maxStalledCount: opts.maxStalledCount ?? 1,
+      timestamp: now,
+      failedReason: null,
+    };
+    this.hashes.set(`${this.prefix}:${id}`, jobHash);
+
+    if (opts.delayMs && opts.delayMs > 0) {
+      this.delayed.push({ id, score: now + opts.delayMs });
+      this.delayed.sort((a, b) => a.score - b.score);
+    } else {
+      this.wait.push(id);
+    }
+    return id;
+  }
+
+```
+
+**Check this part.** Atomic Lua Script 1: addJob luaAddJob(name, data, opts = {}) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 7 · Atomic Lua Script 2: promoteDelayedJobs.** Add this immediately after the preceding part in `bullmq-lua-model.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-redis-queues-bullmq-architecture-0191
+  // Atomic Lua Script 2: promoteDelayedJobs
+  luaPromoteDelayed() {
+    const now = Date.now();
+    let promoted = 0;
+    while (this.delayed.length > 0 && this.delayed[0].score <= now) {
+      const { id } = this.delayed.shift();
+      this.wait.push(id);
+      promoted += 1;
+    }
+    return promoted;
+  }
+
+  // Atomic Lua Script 3: moveToActive (pop wait -> push active -> set lock with PX)
+  luaMoveToActive(lockDurationMs) {
+    this.luaPromoteDelayed();
+    const id = this.wait.shift();
+    if (!id) return null;
+
+    const token = randomUUID().slice(0, 8);
+    this.active.push(id);
+    this.locks.set(`${this.prefix}:${id}:lock`, {
+      token,
+      expiresAt: Date.now() + lockDurationMs,
+    });
+
+    const job = this.hashes.get(`${this.prefix}:${id}`);
+    job.attemptsMade += 1;
+    return { job: { ...job, data: JSON.parse(job.data) }, token };
+  }
+
+```
+
+**Check this part.** Atomic Lua Script 2: promoteDelayedJobs while (this.delayed.length > 0 && this.delayed[0].score <= now) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 7 · Atomic Lua Script 4: moveToFinished (fenced by lock token!).** Add this immediately after the preceding part in `bullmq-lua-model.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-redis-queues-bullmq-architecture-0191
+  // Atomic Lua Script 4: moveToFinished (fenced by lock token!)
+  luaMoveToFinished(id, token, outcome, reason = null) {
+    const lockKey = `${this.prefix}:${id}:lock`;
+    const lock = this.locks.get(lockKey);
+    const now = Date.now();
+
+    if (!lock || lock.token !== token || lock.expiresAt <= now) {
+      throw new Error(`Missing or expired lock for job ${id} (token=${token})`);
+    }
+
+    this.locks.delete(lockKey);
+    const idx = this.active.indexOf(id);
+    if (idx !== -1) this.active.splice(idx, 1);
+
+    const job = this.hashes.get(`${this.prefix}:${id}`);
+    if (outcome === 'completed') {
+      this.completed.push({ id, score: now });
+      return 'COMPLETED';
+    }
+
+    job.failedReason = reason;
+    if (job.attemptsMade < job.attempts) {
+      const backoffMs = 40 * 2 ** (job.attemptsMade - 1);
+      this.delayed.push({ id, score: now + backoffMs });
+      this.delayed.sort((a, b) => a.score - b.score);
+      return `RETRY_DELAYED_${backoffMs}ms`;
+    }
+
+```
+
+**Check this part.** Atomic Lua Script 4: moveToFinished (fenced by lock token!) luaMoveToFinished(id, token, outcome, reason = null) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-redis-queues-bullmq-architecture-0191-practice-2" type="testing-challenge" title="Verify the failure boundary in bullmq-lua-model.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `bullmq-lua-model.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 7 · this.failed.push({ id, score: now });.** Add this immediately after the preceding part in `bullmq-lua-model.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-redis-queues-bullmq-architecture-0191
+    this.failed.push({ id, score: now });
+    return 'FAILED_DLQ';
+  }
+
+  // Atomic Lua Script 5: moveStalledJobsToWait
+  luaRecoverStalled() {
+    const now = Date.now();
+    const recovered = [];
+    const stalledFailed = [];
+
+    for (const id of [...this.active]) {
+      const lockKey = `${this.prefix}:${id}:lock`;
+      const lock = this.locks.get(lockKey);
+      if (!lock || lock.expiresAt <= now) {
+        this.locks.delete(lockKey);
+        this.active.splice(this.active.indexOf(id), 1);
+        const job = this.hashes.get(`${this.prefix}:${id}`);
+        job.stalledCount += 1;
+        if (job.stalledCount > job.maxStalledCount) {
+          job.failedReason = 'job stalled more than allowable limit';
+          this.failed.push({ id, score: now });
+          stalledFailed.push(id);
+        } else {
+          this.wait.push(id);
+          recovered.push(id);
+        }
+      }
+    }
+    return { recovered, stalledFailed };
+  }
+
+```
+
+**Check this part.** this.failed.push({ id, score: now }); Atomic Lua Script 5: moveStalledJobsToWait Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 7 · wait: [...this.wait],.** Add this immediately after the preceding part in `bullmq-lua-model.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-redis-queues-bullmq-architecture-0191
+  snapshot() {
+    return {
+      wait: [...this.wait],
+      active: [...this.active],
+      delayed: this.delayed.map((d) => d.id),
+      completed: this.completed.map((c) => c.id),
+      failed: this.failed.map((f) => f.id),
+      activeLocks: [...this.locks.keys()],
+    };
+  }
+}
+
+const redis = new MiniRedisBullMQ('docs');
+
+const j1 = redis.luaAddJob('extract-pdf', { docId: 'doc_1' }, { attempts: 3 });
+const j2 = redis.luaAddJob('extract-pdf', { docId: 'doc_2' }, { attempts: 2, delayMs: 50 });
+console.log('1. Initial Redis keys after Queue.add:', redis.snapshot());
+
+// Worker A claims job 1 with an 80ms lock, then blocks event loop for 110ms (no lock renewal!)
+const lease1 = redis.luaMoveToActive(80);
+console.log('2. Worker A claimed job 1:', { id: lease1.job.id, token: lease1.token, state: redis.snapshot() });
+
+await sleep(110); // Lock expires AND delayed job 2 becomes due
+
+const stallCheck = redis.luaRecoverStalled();
+console.log('3. Stalled-job sweep ran:', stallCheck, redis.snapshot());
+
+```
+
+**Check this part.** active: [...this.active], delayed: this.delayed.map((d) => d.id), Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 7 · Worker A wakes up and tries to complete job 1 with its expired token.** Add this immediately after the preceding part in `bullmq-lua-model.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-redis-queues-bullmq-architecture-0191
+// Worker A wakes up and tries to complete job 1 with its expired token
+try {
+  redis.luaMoveToFinished(lease1.job.id, lease1.token, 'completed');
+} catch (err) {
+  console.log('4. Stale Worker A rejected by lock token:', err.message);
+}
+
+// Healthy Worker B claims recovered job 1 and delayed job 2
+const lease1b = redis.luaMoveToActive(200);
+console.log('5. Worker B finished recovered job 1 ->', redis.luaMoveToFinished(lease1b.job.id, lease1b.token, 'completed'));
+
+const lease2 = redis.luaMoveToActive(200);
+console.log('6. Worker B hit transient error on job 2 ->', redis.luaMoveToFinished(lease2.job.id, lease2.token, 'failed', 'S3_503'));
+
+await sleep(60);
+const lease2b = redis.luaMoveToActive(200);
+console.log('7. Worker B exhausted attempts on job 2 ->', redis.luaMoveToFinished(lease2b.job.id, lease2b.token, 'failed', 'S3_503'));
+
+console.log('8. Final Redis key snapshot:', redis.snapshot());
+```
+
+**Check this part.** Worker A wakes up and tries to complete job 1 with its expired token redis.luaMoveToFinished(lease1.job.id, lease1.token, 'completed'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-redis-queues-bullmq-architecture-0191" file="bullmq-lua-model.mjs" title="Complete bullmq-lua-model.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // bullmq-lua-model.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -372,7 +656,7 @@ console.log('7. Worker B exhausted attempts on job 2 ->', redis.luaMoveToFinishe
 
 console.log('8. Final Redis key snapshot:', redis.snapshot());
 ```
-
+::::
 Run it:
 
 ```bash

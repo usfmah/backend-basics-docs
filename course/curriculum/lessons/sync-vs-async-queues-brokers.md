@@ -177,6 +177,247 @@ Let's prove the load-leveling behavior quantitatively using a standalone Node.js
 
 Create a file named `queue-load-leveling.mjs`:
 
+**Build `sync-vs-async-queues-brokers-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · queue-load-leveling.mjs.** Add this immediately after the preceding part in `sync-vs-async-queues-brokers-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-sync-vs-async-queues-brokers-0180
+// queue-load-leveling.mjs
+// Dependencies: Node.js 24 built-ins only
+// Run: node queue-load-leveling.mjs
+
+import { performance } from 'node:perf_hooks';
+
+const BURST_SIZE = 40;
+const ARRIVAL_SPAN_MS = 200; // 40 requests arrive in 200ms (200 req/s burst)
+const JOB_WORK_MS = 60;      // Each PDF parse takes 60ms of processing time
+const WORKER_CONCURRENCY = 4; // Max 4 jobs processed in parallel (~66 jobs/s capacity)
+const HTTP_SLA_TIMEOUT_MS = 250; // API gateway times out requests > 250ms
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Simulates a fixed-capacity backend resource (e.g., 4 CPU cores / 4 parser slots)
+class BoundedProcessor {
+  constructor(concurrency) {
+    this.concurrency = concurrency;
+    this.active = 0;
+    this.waiters = [];
+  }
+
+```
+
+**Check this part.** Dependencies: Node.js 24 built-ins only Run: node queue-load-leveling.mjs Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-sync-vs-async-queues-brokers-0180-practice-1" type="testing-challenge" title="Verify the failure boundary in sync-vs-async-queues-brokers-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `sync-vs-async-queues-brokers-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · async runJob() {.** Add this immediately after the preceding part in `sync-vs-async-queues-brokers-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-sync-vs-async-queues-brokers-0180
+  async runJob() {
+    if (this.active >= this.concurrency) {
+      await new Promise((resolve) => this.waiters.push(resolve));
+    }
+    this.active += 1;
+    try {
+      await sleep(JOB_WORK_MS);
+    } finally {
+      this.active -= 1;
+      const next = this.waiters.shift();
+      if (next) next();
+    }
+  }
+}
+
+async function runSynchronousMode() {
+  const processor = new BoundedProcessor(WORKER_CONCURRENCY);
+  const latencies = [];
+  let timeouts = 0;
+
+  const start = performance.now();
+  const requests = Array.from({ length: BURST_SIZE }, async (_, idx) => {
+    await sleep((idx / BURST_SIZE) * ARRIVAL_SPAN_MS);
+    const reqStart = performance.now();
+
+    // Synchronous handler waits for the heavy job before replying to HTTP client
+    await processor.runJob();
+
+```
+
+**Check this part.** if (this.active >= this.concurrency) { await new Promise((resolve) => this.waiters.push(resolve)); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · const elapsed = performance.now() - reqStart;.** Add this immediately after the preceding part in `sync-vs-async-queues-brokers-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-sync-vs-async-queues-brokers-0180
+    const elapsed = performance.now() - reqStart;
+    latencies.push(elapsed);
+    if (elapsed > HTTP_SLA_TIMEOUT_MS) timeouts += 1;
+  });
+
+  await Promise.all(requests);
+  const totalMs = performance.now() - start;
+  latencies.sort((a, b) => a - b);
+
+  return {
+    mode: 'SYNCHRONOUS',
+    httpP50Ms: Math.round(latencies[Math.floor(latencies.length * 0.5)]),
+    httpP95Ms: Math.round(latencies[Math.floor(latencies.length * 0.95)]),
+    httpTimeouts: timeouts,
+    totalDrainMs: Math.round(totalMs),
+  };
+}
+
+async function runQueuedMode(maxQueueDepth = 100) {
+  const queue = [];
+  const httpLatencies = [];
+  const endToEndLatencies = [];
+  let rejected503 = 0;
+  let peakDepth = 0;
+  let completed = 0;
+
+  let resolveAllDone;
+  const allDone = new Promise((resolve) => {
+    resolveAllDone = resolve;
+  });
+
+```
+
+**Check this part.** const elapsed = performance.now() - reqStart; if (elapsed > HTTP_SLA_TIMEOUT_MS) timeouts += 1; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · Start bounded worker pool.** Add this immediately after the preceding part in `sync-vs-async-queues-brokers-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-sync-vs-async-queues-brokers-0180
+  // Start bounded worker pool
+  let activeWorkers = 0;
+  function pump() {
+    while (activeWorkers < WORKER_CONCURRENCY && queue.length > 0) {
+      const job = queue.shift();
+      activeWorkers += 1;
+      sleep(JOB_WORK_MS).then(() => {
+        activeWorkers -= 1;
+        endToEndLatencies.push(performance.now() - job.enqueuedAt);
+        completed += 1;
+        if (completed === BURST_SIZE - rejected503) {
+          resolveAllDone();
+        } else {
+          pump();
+        }
+      });
+    }
+  }
+
+  const start = performance.now();
+  const requests = Array.from({ length: BURST_SIZE }, async (_, idx) => {
+    await sleep((idx / BURST_SIZE) * ARRIVAL_SPAN_MS);
+    const reqStart = performance.now();
+
+    // Bounded backpressure check
+    if (queue.length >= maxQueueDepth) {
+      rejected503 += 1;
+      httpLatencies.push(performance.now() - reqStart);
+      return;
+    }
+
+```
+
+**Check this part.** Start bounded worker pool while (activeWorkers < WORKER_CONCURRENCY && queue.length > 0) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-sync-vs-async-queues-brokers-0180-practice-2" type="testing-challenge" title="Verify the failure boundary in sync-vs-async-queues-brokers-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `sync-vs-async-queues-brokers-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · Fast durable enqueue simulation (2ms DB write).** Add this immediately after the preceding part in `sync-vs-async-queues-brokers-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-sync-vs-async-queues-brokers-0180
+    // Fast durable enqueue simulation (2ms DB write)
+    await sleep(2);
+    queue.push({ id: idx, enqueuedAt: performance.now() });
+    if (queue.length > peakDepth) peakDepth = queue.length;
+
+    httpLatencies.push(performance.now() - reqStart);
+    pump();
+  });
+
+  await Promise.all(requests);
+  await allDone;
+
+  const totalMs = performance.now() - start;
+  httpLatencies.sort((a, b) => a - b);
+  endToEndLatencies.sort((a, b) => a - b);
+
+  return {
+    mode: `ASYNC_QUEUE (maxDepth=${maxQueueDepth})`,
+    httpP50Ms: Math.round(httpLatencies[Math.floor(httpLatencies.length * 0.5)]),
+    httpP95Ms: Math.round(httpLatencies[Math.floor(httpLatencies.length * 0.95)]),
+    httpTimeouts: httpLatencies.filter((t) => t > HTTP_SLA_TIMEOUT_MS).length,
+    rejected503,
+    peakQueueDepth: peakDepth,
+    jobP95Ms: Math.round(endToEndLatencies[Math.floor(endToEndLatencies.length * 0.95)]),
+    totalDrainMs: Math.round(totalMs),
+  };
+}
+
+```
+
+**Check this part.** Fast durable enqueue simulation (2ms DB write) queue.push({ id: idx, enqueuedAt: performance.now() }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · console.log('Simulating 40 requests in 200ms (200 req/s) against 4 workers @ 60ms/job (~66 jobs/s):\n');.** Add this immediately after the preceding part in `sync-vs-async-queues-brokers-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-sync-vs-async-queues-brokers-0180
+console.log('Simulating 40 requests in 200ms (200 req/s) against 4 workers @ 60ms/job (~66 jobs/s):\n');
+const syncStats = await runSynchronousMode();
+const asyncStats = await runQueuedMode(100);
+const backpressureStats = await runQueuedMode(15);
+
+console.table([syncStats, asyncStats, backpressureStats]);
+```
+
+**Check this part.** console.log('Simulating 40 requests in 200ms (200 req/s) against 4 workers @ 60ms/job (~66 jobs/s):\n'); const syncStats = await runSynchronousMode(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-sync-vs-async-queues-brokers-0180" file="sync-vs-async-queues-brokers-lab.mjs" title="Complete sync-vs-async-queues-brokers-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // queue-load-leveling.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -325,7 +566,7 @@ const backpressureStats = await runQueuedMode(15);
 
 console.table([syncStats, asyncStats, backpressureStats]);
 ```
-
+::::
 Run the simulation:
 
 ```bash

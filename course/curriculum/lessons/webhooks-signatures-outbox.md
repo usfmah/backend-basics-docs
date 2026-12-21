@@ -188,6 +188,342 @@ Let's run a complete, self-contained Node.js 24 script that implements:
 **Dependencies**: Node.js 24 built-ins only (`node:crypto`, `node:http`, `node:net`, `node:dns/promises`)
 **Run command**: `node webhook-security-lab.mjs`
 
+**Build `webhooks-signatures-outbox-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 9 · webhook-security-lab.mjs.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+// webhook-security-lab.mjs
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import http from 'node:http';
+import net from 'node:net';
+
+// --- 1. SSRF IP & URL Guard ---
+
+function ipv4ToInt(ip) {
+  return ip.split('.').reduce((acc, octet) => (acc << 8) + Number(octet), 0) >>> 0;
+}
+
+function isBlockedIpv4(ip) {
+  const n = ipv4ToInt(ip);
+  const blockedRanges = [
+    [0x00000000, 0xff000000], // 0.0.0.0/8 (unspecified)
+    [0x0a000000, 0xff000000], // 10.0.0.0/8 (RFC 1918)
+    [0x64400000, 0xffc00000], // 100.64.0.0/10 (CGNAT)
+    [0x7f000000, 0xff000000], // 127.0.0.0/8 (loopback)
+    [0xa9fe0000, 0xffff0000], // 169.254.0.0/16 (link-local & cloud metadata)
+    [0xac100000, 0xfff00000], // 172.16.0.0/12 (RFC 1918)
+    [0xc0a80000, 0xffff0000], // 192.168.0.0/16 (RFC 1918)
+    [0xe0000000, 0xf0000000], // 224.0.0.0/4 (multicast)
+    [0xf0000000, 0xf0000000], // 240.0.0.0/4 (reserved)
+  ];
+  return blockedRanges.some(([base, mask]) => ((n & mask) >>> 0) === base);
+}
+
+```
+
+**Check this part.** import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'; import { lookup } from 'node:dns/promises'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-webhooks-signatures-outbox-0191-practice-1" type="testing-challenge" title="Verify the failure boundary in webhooks-signatures-outbox-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `webhooks-signatures-outbox-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 9 · function isBlockedIp(rawIp) {.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+function isBlockedIp(rawIp) {
+  const ip = rawIp.toLowerCase();
+  if (net.isIPv4(ip)) return isBlockedIpv4(ip);
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // fc00::/7 ULA
+    if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) {
+      return true; // fe80::/10 link-local
+    }
+    if (ip.startsWith('::ffff:')) {
+      const mapped = ip.slice('::ffff:'.length);
+      if (net.isIPv4(mapped)) return isBlockedIpv4(mapped);
+    }
+    return false;
+  }
+  return true; // Unknown format -> fail closed
+}
+
+```
+
+**Check this part.** function isBlockedIp(rawIp) { const ip = rawIp.toLowerCase(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 9 · async function validateWebhookUrl(rawUrl, resolver = lookup) {.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+async function validateWebhookUrl(rawUrl, resolver = lookup) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Invalid URL syntax');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Blocked protocol: ${parsed.protocol} (HTTPS required)`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Blocked URL credentials');
+  }
+  if (parsed.port && parsed.port !== '443') {
+    throw new Error(`Blocked non-standard port: ${parsed.port}`);
+  }
+
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) {
+    if (isBlockedIp(host)) throw new Error(`Blocked private/reserved IP literal: ${host}`);
+    return parsed;
+  }
+
+```
+
+**Check this part.** async function validateWebhookUrl(rawUrl, resolver = lookup) { parsed = new URL(rawUrl); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 9 · const records = await resolver(host, { all: true });.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+  const records = await resolver(host, { all: true });
+  if (!records.length) throw new Error(`DNS returned no addresses for ${host}`);
+  for (const rec of records) {
+    if (isBlockedIp(rec.address)) {
+      throw new Error(`Blocked DNS target ${host} -> ${rec.address}`);
+    }
+  }
+  return parsed;
+}
+
+// --- 2. HMAC-SHA256 Signing & Constant-Time Verification ---
+
+function signWebhookPayload(rawBody, secret, timestampSec = Math.floor(Date.now() / 1000)) {
+  const mac = createHmac('sha256', secret)
+    .update(`${timestampSec}.${rawBody}`)
+    .digest('hex');
+  return `t=${timestampSec},v1=${mac}`;
+}
+
+function verifyWebhookSignature({ rawBody, header, secret, nowSec = Math.floor(Date.now() / 1000), toleranceSec = 300 }) {
+  if (!header) return { ok: false, reason: 'missing_signature_header' };
+
+  let timestamp = null;
+  const signatures = [];
+  for (const part of header.split(',')) {
+    const [k, v] = part.trim().split('=');
+    if (k === 't' && /^\d+$/.test(v ?? '')) timestamp = Number(v);
+    if (k === 'v1' && /^[0-9a-f]{64}$/i.test(v ?? '')) signatures.push(v.toLowerCase());
+  }
+
+```
+
+**Check this part.** const records = await resolver(host, { all: true }); if (!records.length) throw new Error(`DNS returned no addresses for ${host}`); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 9 · if (timestamp === null || signatures.length === 0) {.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+  if (timestamp === null || signatures.length === 0) {
+    return { ok: false, reason: 'malformed_signature_header' };
+  }
+  if (Math.abs(nowSec - timestamp) > toleranceSec) {
+    return { ok: false, reason: 'timestamp_outside_tolerance' };
+  }
+
+  const expectedHex = createHmac('sha256', secret)
+    .update(`${timestamp}.${rawBody}`)
+    .digest('hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+
+  const matched = signatures.some((sigHex) => {
+    const candidateBuf = Buffer.from(sigHex, 'hex');
+    return candidateBuf.length === expectedBuf.length && timingSafeEqual(candidateBuf, expectedBuf);
+  });
+
+  return matched ? { ok: true } : { ok: false, reason: 'signature_mismatch' };
+}
+
+// --- 3. Run SSRF Checks + Live HTTP Receiver Simulation ---
+
+const mockDns = async (host) => {
+  const table = {
+    'hooks.partner.example': [{ address: '93.184.216.34', family: 4 }],
+    'evil-rebind.example': [{ address: '169.254.169.254', family: 4 }],
+    'internal.corp': [{ address: '10.0.4.12', family: 4 }],
+  };
+  return table[host] ?? [];
+};
+
+```
+
+**Check this part.** if (timestamp === null || signatures.length === 0) { return { ok: false, reason: 'malformed_signature_header' }; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-webhooks-signatures-outbox-0191-practice-2" type="testing-challenge" title="Verify the failure boundary in webhooks-signatures-outbox-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `webhooks-signatures-outbox-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 6 of 9 · console.log('=== SSRF Guard Checks ===');.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+console.log('=== SSRF Guard Checks ===');
+const testUrls = [
+  'https://hooks.partner.example/docuflow',
+  'http://hooks.partner.example/docuflow',
+  'https://127.0.0.1/admin',
+  'https://169.254.169.254/latest/meta-data/',
+  'https://[::ffff:127.0.0.1]/secret',
+  'https://evil-rebind.example/hook',
+  'https://internal.corp/hook',
+];
+for (const u of testUrls) {
+  try {
+    await validateWebhookUrl(u, mockDns);
+    console.log(`ALLOW  ${u}`);
+  } catch (err) {
+    console.log(`BLOCK  ${u} -> ${err.message}`);
+  }
+}
+
+console.log('\n=== Signed Delivery & Receiver Verification ===');
+const sharedSecret = randomBytes(32).toString('hex');
+const processedEventIds = new Set();
+
+const receiver = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const rawBody = Buffer.concat(chunks).toString('utf8');
+
+```
+
+**Check this part.** console.log('=== SSRF Guard Checks ==='); 'https://hooks.partner.example/docuflow', Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 9 · const check = verifyWebhookSignature({.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+  const check = verifyWebhookSignature({
+    rawBody,
+    header: req.headers['x-docuflow-signature'],
+    secret: sharedSecret,
+  });
+
+  if (!check.ok) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ accepted: false, reason: check.reason }));
+    return;
+  }
+
+  const event = JSON.parse(rawBody);
+  if (processedEventIds.has(event.id)) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ accepted: true, deduplicated: true, eventId: event.id }));
+    return;
+  }
+
+  processedEventIds.add(event.id);
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ accepted: true, deduplicated: false, eventId: event.id }));
+});
+
+await new Promise((resolve) => receiver.listen(0, '127.0.0.1', resolve));
+const { port } = receiver.address();
+const receiverUrl = `http://127.0.0.1:${port}/webhook`;
+
+```
+
+**Check this part.** const check = verifyWebhookSignature({ header: req.headers['x-docuflow-signature'], Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 8 of 9 · const payloadObj = {.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+const payloadObj = {
+  id: randomUUID(),
+  type: 'document.indexed',
+  workspaceId: 'ws_acme',
+  documentId: 'doc_101',
+  status: 'INDEXED',
+};
+const rawPayload = JSON.stringify(payloadObj);
+
+async function sendCase(label, body, signatureHeader) {
+  const response = await fetch(receiverUrl, {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(2000),
+    headers: {
+      'Content-Type': 'application/json',
+      'X-DocuFlow-Signature': signatureHeader,
+    },
+    body,
+  });
+  const json = await response.json();
+  console.log(`${label}: HTTP ${response.status} ->`, json);
+}
+
+const validSig = signWebhookPayload(rawPayload, sharedSecret);
+await sendCase('1. First valid delivery    ', rawPayload, validSig);
+await sendCase('2. Retry same event ID     ', rawPayload, validSig);
+await sendCase('3. Tampered payload        ', rawPayload.replace('INDEXED', 'FAILED'), validSig);
+
+```
+
+**Check this part.** type: 'document.indexed', const rawPayload = JSON.stringify(payloadObj); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 9 of 9 · const oldTimestamp = Math.floor(Date.now() / 1000) - 600; // 10 minutes old.** Add this immediately after the preceding part in `webhooks-signatures-outbox-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-webhooks-signatures-outbox-0191
+const oldTimestamp = Math.floor(Date.now() / 1000) - 600; // 10 minutes old
+const staleSig = signWebhookPayload(rawPayload, sharedSecret, oldTimestamp);
+await sendCase('4. Stale replay (10m old)  ', rawPayload, staleSig);
+
+receiver.close();
+```
+
+**Check this part.** const oldTimestamp = Math.floor(Date.now() / 1000) - 600; // 10 minutes old const staleSig = signWebhookPayload(rawPayload, sharedSecret, oldTimestamp); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-webhooks-signatures-outbox-0191" file="webhooks-signatures-outbox-lab.mjs" title="Complete webhooks-signatures-outbox-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // webhook-security-lab.mjs
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -410,7 +746,7 @@ await sendCase('4. Stale replay (10m old)  ', rawPayload, staleSig);
 
 receiver.close();
 ```
-
+::::
 **Expected output** (UUID will differ per run):
 
 ```text

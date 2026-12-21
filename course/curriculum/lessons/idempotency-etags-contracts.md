@@ -178,7 +178,11 @@ Let us build a self-contained Node.js 24 HTTP server and automated client test e
 
 Save this file as `idempotency-etag-lab.mjs` (dependencies: Node.js 24 built-ins only):
 
-```js
+**Assembly guide for `idempotency-etag-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Separate the representation fingerprint from the request replay map.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
 // idempotency-etag-lab.mjs — Node.js 24 built-ins only
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -200,7 +204,13 @@ function makeStrongEtag(data) {
 function sha256(text) {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
+```
 
+The first answers whether content changed. The second remembers a prior operation. Check that identical serialization yields the same quoted tag. Property order matters for a byte-based fingerprint.
+
+**2 · Implement weak comparison for revalidation.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
 // RFC 9110 weak comparison for If-None-Match (supports *, comma-separated lists, W/)
 function ifNoneMatchMatches(headerValue, currentEtag) {
   if (!headerValue) return false;
@@ -210,7 +220,24 @@ function ifNoneMatchMatches(headerValue, currentEtag) {
   const currentNorm = stripWeak(currentEtag);
   return trimmed.split(',').some((candidate) => stripWeak(candidate) === currentNorm);
 }
+```
 
+For the generated hex tags, stripping the weak prefix allows equivalent cache validators. Test a list with one matching entry. General entity tags can contain commas, so this limited parser assumes the lab’s alphabet.
+
+::::exercise{id="build-idempotency-etags-contracts-idempotency-etag-lab-mjs-3" type="your-turn" title="Protect writes with strong comparison"}
+
+Continue `idempotency-etag-lab.mjs` at the current insertion point. Implement ifMatchMatches(headerValue, currentEtag) for an existing document. This lab permits omission and wildcard. For a comma-separated list accept only a matching strong tag.
+
+:::hint
+Keep quotes around the opaque tag. Trim surrounding whitespace.
+:::
+
+:::hint
+Reject each candidate starting with W/ before testing equality. Use some to accept any match.
+:::
+
+:::solution
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
 // RFC 9110 strong comparison for If-Match (weak tags W/ never match)
 function ifMatchMatches(headerValue, currentEtag) {
   if (!headerValue) return true; // no precondition supplied
@@ -221,7 +248,15 @@ function ifMatchMatches(headerValue, currentEtag) {
     .map((t) => t.trim())
     .some((candidate) => !candidate.startsWith('W/') && candidate === currentEtag);
 }
+```
 
+Try a weak copy of the current tag. The read helper accepts it while the write helper refuses it. If lost updates are unacceptable, require a precondition explicitly instead of permitting omission.
+:::
+::::
+
+**4 · Read a small request and centralize response encoding.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -240,7 +275,13 @@ function sendJson(res, status, payload, headers = {}) {
   });
   res.end(body);
 }
+```
 
+The helper buffers input for the loopback lab. Verify it terminates a response exactly once. A production route needs a byte cap and error translation for malformed input.
+
+**5 · Fingerprint a create request and check for a stored outcome before writing.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   const method = req.method ?? 'GET';
@@ -267,7 +308,13 @@ const server = http.createServer(async (req, res) => {
         return;
       }
     }
+```
 
+A matching replay must return the original identity. A different payload with the same key signals a conflict. Trace both paths and confirm neither reaches insertion.
+
+**6 · Persist the new record and remember enough of the reply to replay it.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
     const record = {
       id: `doc_${nextId++}`,
       title: parsed.title,
@@ -294,7 +341,13 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 201, record, headers);
     return;
   }
+```
 
+The application owns both maps in one process. A restart loses them together. A durable implementation must couple record creation and replay storage transactionally.
+
+**7 · Resolve the item and evaluate a cache validator before sending body bytes.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
   const match = url.pathname.match(/^\/documents\/(doc_[0-9]+)$/);
   if (match) {
     const id = match[1];
@@ -325,7 +378,13 @@ const server = http.createServer(async (req, res) => {
       res.end(method === 'HEAD' ? undefined : body);
       return;
     }
+```
 
+If the tag matches, 304 saves transmission. HEAD also avoids bytes but can still describe the representation. Inspect the response headers for both branches.
+
+**8 · Check the supplied version before changing the document.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
     if (method === 'PATCH') {
       if (!ifMatchMatches(req.headers['if-match'], currentEtag)) {
         sendJson(res, 412, {
@@ -347,7 +406,13 @@ const server = http.createServer(async (req, res) => {
 
   sendJson(res, 404, { code: 'ROUTE_NOT_FOUND' });
 });
+```
 
+An old version must fail before the mutation. With a real asynchronous database, use a conditional UPDATE so another writer cannot intervene between comparison and persistence.
+
+**9 · Replay one request and compare identities.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
 const base = `http://127.0.0.1:${port}`;
@@ -374,7 +439,13 @@ try {
   assert.equal(docRetry.id, doc1.id);
   assert.equal(docs.size, 1);
   console.log('1. Idempotency replay -> same ID:', docRetry.id, 'total stored:', docs.size);
+```
 
+Send the same key twice and check that both responses describe the original document. A matching status alone cannot prove deduplication.
+
+**10 · Vary payload, then validator, then stored representation.**
+
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
   // 2. Reusing Idempotency-Key with a DIFFERENT payload -> 409 Conflict
   const postConflict = await fetch(`${base}/documents`, {
     method: 'POST',
@@ -403,7 +474,24 @@ try {
   const etag2 = patchAlice.headers.get('etag');
   assert.notEqual(etag2, etag1);
   console.log('4. Alice PATCH with fresh If-Match ->', patchAlice.status, 'new ETag:', etag2);
+```
 
+Check for a 409 on conflicting reuse and a 304 on the unchanged representation. Alice’s accepted PATCH must produce a new tag before testing a stale writer.
+
+::::exercise{id="build-idempotency-etags-contracts-idempotency-etag-lab-mjs-11" type="testing-challenge" title="Prove that the second writer loses"}
+
+Continue `idempotency-etag-lab.mjs` at the current insertion point. Send Bob’s PATCH to the same doc1.id under base with JSON title Bob Stale Overwrite and the original etag1. Assert the precondition failure and close the listener even on failure.
+
+:::hint
+Use If-Match with the earlier tag. Do not substitute the new tag from Alice.
+:::
+
+:::hint
+Assert status 412 and put server.close in finally.
+:::
+
+:::solution
+```js part=build-idempotency-etags-contracts-idempotency-etag-lab-mjs
   // 5. Bob's stale PATCH with old ETag -> 412 Precondition Failed
   const patchBob = await fetch(`${base}/documents/${doc1.id}`, {
     method: 'PATCH',
@@ -416,6 +504,241 @@ try {
   server.close();
 }
 ```
+
+Use the new tag as a control and expect the assertion to fail because that write can succeed. Restore the old tag and verify 412. A client must reconcile the changes before attempting another write.
+:::
+::::
+
+::::complete-implementation{id="build-idempotency-etags-contracts-idempotency-etag-lab-mjs" file="idempotency-etag-lab.mjs" title="idempotency-etag-lab.mjs" assembled="true"}
+```js
+// idempotency-etag-lab.mjs — Node.js 24 built-ins only
+import http from 'node:http';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const docs = new Map();
+const idempotencyRecords = new Map(); // key -> { requestHash, status, headers, body }
+let nextId = 1;
+
+function makeStrongEtag(data) {
+  const hash = crypto
+    .createHash('sha256')
+    .update(JSON.stringify(data))
+    .digest('hex')
+    .slice(0, 32);
+  return `"${hash}"`;
+}
+
+function sha256(text) {
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+// RFC 9110 weak comparison for If-None-Match (supports *, comma-separated lists, W/)
+function ifNoneMatchMatches(headerValue, currentEtag) {
+  if (!headerValue) return false;
+  const trimmed = headerValue.trim();
+  if (trimmed === '*') return true;
+  const stripWeak = (tag) => tag.trim().replace(/^W\//, '');
+  const currentNorm = stripWeak(currentEtag);
+  return trimmed.split(',').some((candidate) => stripWeak(candidate) === currentNorm);
+}
+// RFC 9110 strong comparison for If-Match (weak tags W/ never match)
+function ifMatchMatches(headerValue, currentEtag) {
+  if (!headerValue) return true; // no precondition supplied
+  const trimmed = headerValue.trim();
+  if (trimmed === '*') return true;
+  return trimmed
+    .split(',')
+    .map((t) => t.trim())
+    .some((candidate) => !candidate.startsWith('W/') && candidate === currentEtag);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, payload, headers = {}) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    ...headers,
+  });
+  res.end(body);
+}
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+  const method = req.method ?? 'GET';
+
+  if (url.pathname === '/documents' && method === 'POST') {
+    const rawBody = await readBody(req);
+    const parsed = JSON.parse(rawBody);
+    const idempKey = req.headers['idempotency-key'];
+    const canonicalHash = sha256(
+      JSON.stringify({ title: parsed.title, mimeType: parsed.mimeType }),
+    );
+
+    if (typeof idempKey === 'string' && idempKey.trim()) {
+      const existing = idempotencyRecords.get(idempKey);
+      if (existing) {
+        if (existing.requestHash !== canonicalHash) {
+          sendJson(res, 409, {
+            code: 'IDEMPOTENCY_CONFLICT',
+            detail: 'Idempotency-Key was already used with a different request payload',
+          });
+          return;
+        }
+        sendJson(res, existing.status, existing.body, existing.headers);
+        return;
+      }
+    }
+    const record = {
+      id: `doc_${nextId++}`,
+      title: parsed.title,
+      mimeType: parsed.mimeType,
+      version: 1,
+    };
+    docs.set(record.id, record);
+    const etag = makeStrongEtag(record);
+    const headers = {
+      Location: `/documents/${record.id}`,
+      ETag: etag,
+      'Cache-Control': 'private, must-revalidate',
+    };
+
+    if (typeof idempKey === 'string' && idempKey.trim()) {
+      idempotencyRecords.set(idempKey, {
+        requestHash: canonicalHash,
+        status: 201,
+        headers,
+        body: record,
+      });
+    }
+
+    sendJson(res, 201, record, headers);
+    return;
+  }
+  const match = url.pathname.match(/^\/documents\/(doc_[0-9]+)$/);
+  if (match) {
+    const id = match[1];
+    const record = docs.get(id);
+    if (!record) {
+      sendJson(res, 404, { code: 'DOCUMENT_NOT_FOUND' });
+      return;
+    }
+
+    const currentEtag = makeStrongEtag(record);
+
+    if (method === 'GET' || method === 'HEAD') {
+      const baseHeaders = {
+        ETag: currentEtag,
+        'Cache-Control': 'private, must-revalidate',
+      };
+      if (ifNoneMatchMatches(req.headers['if-none-match'], currentEtag)) {
+        res.writeHead(304, baseHeaders);
+        res.end();
+        return;
+      }
+      const body = JSON.stringify(record);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        ...baseHeaders,
+      });
+      res.end(method === 'HEAD' ? undefined : body);
+      return;
+    }
+    if (method === 'PATCH') {
+      if (!ifMatchMatches(req.headers['if-match'], currentEtag)) {
+        sendJson(res, 412, {
+          code: 'PRECONDITION_FAILED',
+          detail: 'Resource has been modified since the ETag you supplied',
+        });
+        return;
+      }
+      const parsed = JSON.parse(await readBody(req));
+      const updated = { ...record, title: parsed.title, version: record.version + 1 };
+      docs.set(id, updated);
+      sendJson(res, 200, updated, {
+        ETag: makeStrongEtag(updated),
+        'Cache-Control': 'private, must-revalidate',
+      });
+      return;
+    }
+  }
+
+  sendJson(res, 404, { code: 'ROUTE_NOT_FOUND' });
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const base = `http://127.0.0.1:${port}`;
+
+try {
+  // 1. Idempotent POST creation + exact retry replay
+  const key = 'idem-key-001';
+  const post1 = await fetch(`${base}/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ title: 'Q4 Report', mimeType: 'application/pdf' }),
+  });
+  const doc1 = await post1.json();
+  const etag1 = post1.headers.get('etag');
+
+  const postRetry = await fetch(`${base}/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ title: 'Q4 Report', mimeType: 'application/pdf' }),
+  });
+  const docRetry = await postRetry.json();
+  assert.equal(post1.status, 201);
+  assert.equal(postRetry.status, 201);
+  assert.equal(docRetry.id, doc1.id);
+  assert.equal(docs.size, 1);
+  console.log('1. Idempotency replay -> same ID:', docRetry.id, 'total stored:', docs.size);
+  // 2. Reusing Idempotency-Key with a DIFFERENT payload -> 409 Conflict
+  const postConflict = await fetch(`${base}/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ title: 'HR Policy', mimeType: 'text/plain' }),
+  });
+  assert.equal(postConflict.status, 409);
+  console.log('2. Idempotency payload mismatch ->', postConflict.status, await postConflict.json());
+
+  // 3. Conditional GET with If-None-Match -> 304 Not Modified
+  const notMod = await fetch(`${base}/documents/${doc1.id}`, {
+    headers: { 'If-None-Match': etag1 },
+  });
+  assert.equal(notMod.status, 304);
+  assert.equal(await notMod.text(), '');
+  assert.equal(notMod.headers.get('cache-control'), 'private, must-revalidate');
+  console.log('3. Conditional GET with matching ETag ->', notMod.status, 'ETag:', notMod.headers.get('etag'));
+
+  // 4. Optimistic PATCH with current If-Match succeeds and changes ETag
+  const patchAlice = await fetch(`${base}/documents/${doc1.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'If-Match': etag1 },
+    body: JSON.stringify({ title: 'Q4 Report — Final' }),
+  });
+  assert.equal(patchAlice.status, 200);
+  const etag2 = patchAlice.headers.get('etag');
+  assert.notEqual(etag2, etag1);
+  console.log('4. Alice PATCH with fresh If-Match ->', patchAlice.status, 'new ETag:', etag2);
+  // 5. Bob's stale PATCH with old ETag -> 412 Precondition Failed
+  const patchBob = await fetch(`${base}/documents/${doc1.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'If-Match': etag1 },
+    body: JSON.stringify({ title: 'Bob Stale Overwrite' }),
+  });
+  assert.equal(patchBob.status, 412);
+  console.log('5. Bob stale PATCH ->', patchBob.status, await patchBob.json());
+} finally {
+  server.close();
+}
+```
+::::
 
 Run the experiment:
 

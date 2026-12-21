@@ -194,6 +194,152 @@ Let's run a self-contained experiment using **Node.js 24 built-ins only** (zero 
 
 Save the following file as `binary-lab.mjs`:
 
+**Build `binary-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · binary-lab.mjs.** Add this immediately after the preceding part in `binary-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-binary-data-buffers-encodings-0197
+// binary-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import { Buffer } from 'node:buffer';
+
+// 1. UTF-16 length vs UTF-8 byte length
+const sample = 'Aé€🚀';
+const utf8Bytes = Buffer.from(sample, 'utf8');
+console.log('--- 1. String Length vs Byte Length ---');
+console.log({
+  text: sample,
+  jsUtf16Length: sample.length,
+  utf8ByteLength: Buffer.byteLength(sample, 'utf8'),
+  hex: utf8Bytes.toString('hex').match(/../g).join(' '),
+});
+
+// 2. Demonstrating mid-character UTF-8 slicing corruption
+console.log('\n--- 2. Mid-Character Chunk Slicing ---');
+// '€' is 3 bytes: E2 82 AC. Split right after E2 82.
+const euroBytes = Buffer.from('Price: €50', 'utf8');
+const splitIndex = euroBytes.indexOf(0xe2) + 2; // cuts inside '€'
+const chunk1 = euroBytes.subarray(0, splitIndex);
+const chunk2 = euroBytes.subarray(splitIndex);
+
+const broken = chunk1.toString('utf8') + chunk2.toString('utf8');
+const streamDecoder = new TextDecoder('utf-8', { fatal: true });
+const fixed =
+  streamDecoder.decode(chunk1, { stream: true }) +
+  streamDecoder.decode(chunk2);
+
+console.log({ broken, fixed, exactMatch: fixed === 'Price: €50' });
+
+```
+
+**Check this part.** Dependencies: Node.js 24 built-ins only import { Buffer } from 'node:buffer'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-binary-data-buffers-encodings-0197-practice-1" type="testing-challenge" title="Verify the failure boundary in binary-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `binary-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · 3. Strict UTF-8 validation + NUL byte check.** Add this immediately after the preceding part in `binary-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-binary-data-buffers-encodings-0197
+// 3. Strict UTF-8 validation + NUL byte check
+console.log('\n--- 3. Strict UTF-8 Validation ---');
+function validateUtf8Text(bytes) {
+  if (bytes.includes(0x00)) {
+    throw new Error('Rejected: contains NUL (0x00) byte');
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return decoder.decode(bytes);
+}
+
+for (const [label, buf] of [
+  ['Valid UTF-8', Buffer.from('Quarterly report — €1,200', 'utf8')],
+  ['Invalid UTF-8 (0xFF 0xFE)', Buffer.from([0x48, 0x69, 0xff, 0xfe])],
+  ['Embedded NUL byte', Buffer.from([0x48, 0x69, 0x00, 0x21])],
+]) {
+  try {
+    const decoded = validateUtf8Text(buf);
+    console.log(`PASS [${label}]:`, decoded);
+  } catch (err) {
+    console.log(`FAIL [${label}]:`, err.message);
+  }
+}
+
+```
+
+**Check this part.** 3. Strict UTF-8 validation + NUL byte check console.log('\n--- 3. Strict UTF-8 Validation ---'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · 4. Base64 overhead measurement.** Add this immediately after the preceding part in `binary-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-binary-data-buffers-encodings-0197
+// 4. Base64 overhead measurement
+console.log('\n--- 4. Base64 Size Expansion ---');
+const raw100KB = Buffer.alloc(100_000, 0x41);
+const b64 = raw100KB.toString('base64');
+const overheadPct = (((b64.length - raw100KB.length) / raw100KB.length) * 100).toFixed(2);
+console.log({
+  rawBytes: raw100KB.length,
+  base64Bytes: b64.length,
+  overheadPercent: `${overheadPct}%`,
+});
+
+// 5. Magic-byte inspection vs spoofed headers
+console.log('\n--- 5. Magic-Byte Sniffing ---');
+const PDF_MAGIC = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d]); // "%PDF-"
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function sniffFormat(bytes) {
+  if (bytes.length >= 5 && bytes.subarray(0, 5).equals(PDF_MAGIC)) {
+    return 'application/pdf';
+  }
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(PNG_MAGIC)) {
+    return 'image/png';
+  }
+  return 'unknown';
+}
+
+const realPdf = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n', 'latin1');
+const spoofedPdf = Buffer.from('<html><script>alert(1)</script></html>', 'utf8');
+
+```
+
+**Check this part.** 4. Base64 overhead measurement console.log('\n--- 4. Base64 Size Expansion ---'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · console.log({.** Add this immediately after the preceding part in `binary-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-binary-data-buffers-encodings-0197
+console.log({
+  realPdfClaimed: 'application/pdf',
+  realPdfDetected: sniffFormat(realPdf),
+  spoofedPdfClaimed: 'application/pdf',
+  spoofedPdfDetected: sniffFormat(spoofedPdf),
+});
+```
+
+**Check this part.** realPdfClaimed: 'application/pdf', realPdfDetected: sniffFormat(realPdf), Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-binary-data-buffers-encodings-0197" file="binary-lab.mjs" title="Complete binary-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // binary-lab.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -285,7 +431,7 @@ console.log({
   spoofedPdfDetected: sniffFormat(spoofedPdf),
 });
 ```
-
+::::
 Run the script:
 
 ```bash
@@ -349,6 +495,30 @@ Inspect section 1 closely: `'Aé€🚀'` has 4 visual characters, `jsUtf16Lengt
 4. **Encoding Round-Trip Proof**: Write a 5-line script that creates `Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x80, 0xff])`, converts it to a UTF-8 string and back to a `Buffer`, and asserts that `Buffer.compare(original, roundTripped) !== 0`. Explain why `0x80` and `0xff` changed.
 
 ---
+
+::::exercise{id="ex-m06-binary-partial-frame" type="your-turn" title="After the UTF-8 boundary example, encode a multibyte character into two buffers. Write an assertion that detects the broken concatenation, then join bytes before decoding and verify the exact original string."}
+**Your task.** Test a character whose UTF-8 representation uses at least three bytes.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+For a character such as `€`, UTF-8 uses three bytes. `Buffer.byteLength('€', 'utf8')` returns `3`, while `'€'.length` returns `1` because JavaScript string length counts UTF-16 code units. Use byte length for upload limits and `Content-Length` checks. Verify the invariant with `node -e "console.log(Buffer.byteLength('€', 'utf8'))"`. Byte length still does not tell you whether the content is safe or valid for a particular file format.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
 
 ## References and Further Reading
 

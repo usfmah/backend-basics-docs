@@ -46,6 +46,8 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
       return Promise.reject(new HttpError(400, 'Invalid Content-Length header'));
     }
     if (parsedLength > maxBytes) {
+      // Drain the request so the keep-alive connection can close cleanly after 413.
+      req.resume();
       return Promise.reject(
         new HttpError(413, `Request body exceeds ${maxBytes} bytes`),
       );
@@ -67,7 +69,8 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
       if (settled) return;
       totalBytes += chunk.length;
       if (totalBytes > maxBytes) {
-        req.pause();
+        // Keep consuming the body without buffering it. Pausing here can leave
+        // the client connection open and make graceful server shutdown hang.
         fail(new HttpError(413, `Request body exceeds ${maxBytes} bytes`));
         return;
       }

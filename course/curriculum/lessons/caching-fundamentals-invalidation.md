@@ -273,6 +273,220 @@ Let's prove locality, eviction, and tail-latency math empirically. In JavaScript
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node lru-cache-experiment.mjs`
 
+**Build `caching-fundamentals-invalidation-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · lru-cache-experiment.mjs.** Add this immediately after the preceding part in `caching-fundamentals-invalidation-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-caching-fundamentals-invalidation-0276
+// lru-cache-experiment.mjs
+// Run: node lru-cache-experiment.mjs
+
+class TtlLruCache {
+  constructor({ maxEntries, defaultTtlMs }) {
+    this.maxEntries = maxEntries;
+    this.defaultTtlMs = defaultTtlMs;
+    this.store = new Map(); // insertion order = LRU (head) -> MRU (tail)
+    this.stats = { hits: 0, misses: 0, expired: 0, evictions: 0 };
+  }
+
+  get(key, now = Date.now()) {
+    const entry = this.store.get(key);
+    if (!entry) {
+      this.stats.misses++;
+      return undefined;
+    }
+
+    if (now >= entry.expiresAt) {
+      this.store.delete(key);
+      this.stats.expired++;
+      this.stats.misses++;
+      return undefined;
+    }
+
+```
+
+**Check this part.** Run: node lru-cache-experiment.mjs constructor({ maxEntries, defaultTtlMs }) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-caching-fundamentals-invalidation-0276-practice-1" type="testing-challenge" title="Verify the failure boundary in caching-fundamentals-invalidation-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `caching-fundamentals-invalidation-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · Refresh recency in O(1): move key to tail (most recently used).** Add this immediately after the preceding part in `caching-fundamentals-invalidation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-caching-fundamentals-invalidation-0276
+    // Refresh recency in O(1): move key to tail (most recently used)
+    this.store.delete(key);
+    this.store.set(key, entry);
+    this.stats.hits++;
+    return entry.value;
+  }
+
+  set(key, value, ttlMs = this.defaultTtlMs, now = Date.now()) {
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      this.store.delete(oldestKey);
+      this.stats.evictions++;
+    }
+    this.store.set(key, { value, expiresAt: now + ttlMs });
+  }
+
+  delete(key) {
+    return this.store.delete(key);
+  }
+}
+
+function percentile(sorted, p) {
+  const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
+  return sorted[idx];
+}
+
+```
+
+**Check this part.** Refresh recency in O(1): move key to tail (most recently used) this.store.set(key, entry); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · function runWorkload({ name, keyPicker, totalRequests, cacheCapacity }) {.** Add this immediately after the preceding part in `caching-fundamentals-invalidation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-caching-fundamentals-invalidation-0276
+function runWorkload({ name, keyPicker, totalRequests, cacheCapacity }) {
+  const cache = new TtlLruCache({ maxEntries: cacheCapacity, defaultTtlMs: 10_000 });
+  const latenciesMs = [];
+  let dbQueries = 0;
+
+  // Deterministic pseudo-time so the experiment is fast and reproducible
+  let simulatedNow = 1_000_000;
+
+  for (let i = 0; i < totalRequests; i++) {
+    simulatedNow += 5; // 5 ms between requests (200 req/s)
+    const workspaceId = keyPicker(i);
+    const cacheKey = `flow:v1:counts:${workspaceId}`;
+
+    const cached = cache.get(cacheKey, simulatedNow);
+    if (cached !== undefined) {
+      latenciesMs.push(1); // 1 ms cache hit
+    } else {
+      dbQueries++;
+      const computed = { workspaceId, indexed: 42 };
+      cache.set(cacheKey, computed, 10_000, simulatedNow);
+      latenciesMs.push(50); // 50 ms DB aggregation miss
+    }
+  }
+
+  latenciesMs.sort((a, b) => a - b);
+  const hitRatio = cache.stats.hits / totalRequests;
+  const avgMs = latenciesMs.reduce((a, b) => a + b, 0) / latenciesMs.length;
+
+```
+
+**Check this part.** function runWorkload({ name, keyPicker, totalRequests, cacheCapacity }) { const cache = new TtlLruCache({ maxEntries: cacheCapacity, defaultTtlMs: 10_000 }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-caching-fundamentals-invalidation-0276-practice-2" type="testing-challenge" title="Verify the failure boundary in caching-fundamentals-invalidation-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `caching-fundamentals-invalidation-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · console.log(`\n=== ${name} ===`);.** Add this immediately after the preceding part in `caching-fundamentals-invalidation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-caching-fundamentals-invalidation-0276
+  console.log(`\n=== ${name} ===`);
+  console.log(`Requests: ${totalRequests} | Cache capacity: ${cacheCapacity}`);
+  console.log(`Hits: ${cache.stats.hits} | Misses: ${cache.stats.misses} (Expired: ${cache.stats.expired}) | Evictions: ${cache.stats.evictions}`);
+  console.log(`Hit Ratio: ${(hitRatio * 100).toFixed(2)}% | DB Load Reduction: ${(totalRequests / dbQueries).toFixed(1)}x`);
+  console.log(`Latency -> avg: ${avgMs.toFixed(2)}ms | p50: ${percentile(latenciesMs, 50)}ms | p90: ${percentile(latenciesMs, 90)}ms | p95: ${percentile(latenciesMs, 95)}ms | p99: ${percentile(latenciesMs, 99)}ms`);
+}
+
+// Deterministic PRNG (Mulberry32) for reproducible output
+function makeRng(seed) {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 1. Hot-set workload (92% of traffic hits top 10 workspaces; 8% hits 500 long-tail workspaces)
+const rngHot = makeRng(42);
+runWorkload({
+  name: 'Skewed Workload (92% Hot Tenants, Capacity = 20)',
+  totalRequests: 10_000,
+  cacheCapacity: 20,
+  keyPicker: () => (rngHot() < 0.92 ? `ws_hot_${Math.floor(rngHot() * 10)}` : `ws_cold_${Math.floor(rngHot() * 500)}`),
+});
+
+```
+
+**Check this part.** console.log(`\n=== ${name} ===`); console.log(`Requests: ${totalRequests} | Cache capacity: ${cacheCapacity}`); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · 2. Very hot workload (99.7% hits top 10 workspaces -> watch p99 drop!).** Add this immediately after the preceding part in `caching-fundamentals-invalidation-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-caching-fundamentals-invalidation-0276
+// 2. Very hot workload (99.7% hits top 10 workspaces -> watch p99 drop!)
+const rngVeryHot = makeRng(42);
+runWorkload({
+  name: 'Highly Skewed Workload (99.7% Hot Tenants, Capacity = 20)',
+  totalRequests: 10_000,
+  cacheCapacity: 20,
+  keyPicker: () => (rngVeryHot() < 0.997 ? `ws_hot_${Math.floor(rngVeryHot() * 10)}` : `ws_cold_${Math.floor(rngVeryHot() * 500)}`),
+});
+
+// 3. Uniform random workload across 500 tenants with capacity = 20 (cache thrashing)
+const rngUniform = makeRng(42);
+runWorkload({
+  name: 'Uniform Random Workload (500 Tenants, Capacity = 20 — Thrashing)',
+  totalRequests: 10_000,
+  cacheCapacity: 20,
+  keyPicker: () => `ws_${Math.floor(rngUniform() * 500)}`,
+});
+```
+
+**Check this part.** 2. Very hot workload (99.7% hits top 10 workspaces -> watch p99 drop!) const rngVeryHot = makeRng(42); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-caching-fundamentals-invalidation-0276" file="caching-fundamentals-invalidation-lab.mjs" title="Complete caching-fundamentals-invalidation-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // lru-cache-experiment.mjs
 // Run: node lru-cache-experiment.mjs
@@ -401,7 +615,7 @@ runWorkload({
   keyPicker: () => `ws_${Math.floor(rngUniform() * 500)}`,
 });
 ```
-
+::::
 ### Expected Output
 
 ```text

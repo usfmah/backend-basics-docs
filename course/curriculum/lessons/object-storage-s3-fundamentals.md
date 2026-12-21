@@ -149,6 +149,165 @@ Before relying on `@aws-sdk/client-s3` as a black box, let's compute a complete,
 
 Save as `sigv4-lab.mjs`:
 
+**Build `sigv4-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · sigv4-lab.mjs.** Add this immediately after the preceding part in `sigv4-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-object-storage-s3-fundamentals-0152
+// sigv4-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import { createHash, createHmac } from 'node:crypto';
+
+function sha256Hex(data) {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+function hmac(key, data) {
+  return createHmac('sha256', key).update(data).digest();
+}
+
+function signS3Request({
+  method,
+  host,
+  path,
+  query = '',
+  region,
+  accessKeyId,
+  secretAccessKey,
+  amzDate, // e.g. '20261221T150000Z'
+  payload = '',
+}) {
+  const dateStamp = amzDate.slice(0, 8); // YYYYMMDD
+  const payloadHash = sha256Hex(payload);
+
+```
+
+**Check this part.** Dependencies: Node.js 24 built-ins only import { createHash, createHmac } from 'node:crypto'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-object-storage-s3-fundamentals-0152-practice-1" type="testing-challenge" title="Verify the failure boundary in sigv4-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `sigv4-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · Step 1: Canonical headers (must be lowercase and sorted alphabetically).** Add this immediately after the preceding part in `sigv4-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-object-storage-s3-fundamentals-0152
+  // Step 1: Canonical headers (must be lowercase and sorted alphabetically)
+  const canonicalHeaders =
+    `host:${host}\n` +
+    `x-amz-content-sha256:${payloadHash}\n` +
+    `x-amz-date:${amzDate}\n`;
+  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+
+  const canonicalRequest = [
+    method.toUpperCase(),
+    path,
+    query,
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join('\n');
+
+  // Step 2: String to Sign
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+
+  // Step 3: Derive scoped signing key
+  const kDate = hmac(`AWS4${secretAccessKey}`, dateStamp);
+  const kRegion = hmac(kDate, region);
+  const kService = hmac(kRegion, 's3');
+  const kSigning = hmac(kService, 'aws4_request');
+
+```
+
+**Check this part.** Step 1: Canonical headers (must be lowercase and sorted alphabetically) `x-amz-content-sha256:${payloadHash}\n` + Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · Step 4: Final HMAC-SHA256 signature.** Add this immediately after the preceding part in `sigv4-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-object-storage-s3-fundamentals-0152
+  // Step 4: Final HMAC-SHA256 signature
+  const signature = createHmac('sha256', kSigning)
+    .update(stringToSign)
+    .digest('hex');
+
+  const authorization =
+    `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  return { canonicalRequest, stringToSign, signature, authorization, payloadHash };
+}
+
+const signed = signS3Request({
+  method: 'PUT',
+  host: '127.0.0.1:59000',
+  path: '/docuflow-local/workspaces/acme/documents/doc-1/upload-1',
+  region: 'us-east-1',
+  accessKeyId: 'local',
+  secretAccessKey: 'local',
+  amzDate: '20261221T150000Z',
+  payload: '%PDF-1.7\n%%EOF\n',
+});
+
+console.log('--- Canonical Request ---\n' + signed.canonicalRequest);
+console.log('\n--- String to Sign ---\n' + signed.stringToSign);
+console.log('\n--- Authorization Header ---\n' + signed.authorization);
+
+```
+
+**Check this part.** Step 4: Final HMAC-SHA256 signature const signature = createHmac('sha256', kSigning) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · Prove tamper detection: altering a single byte of the payload changes the signature.** Add this immediately after the preceding part in `sigv4-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-object-storage-s3-fundamentals-0152
+// Prove tamper detection: altering a single byte of the payload changes the signature
+const tampered = signS3Request({
+  method: 'PUT',
+  host: '127.0.0.1:59000',
+  path: '/docuflow-local/workspaces/acme/documents/doc-1/upload-1',
+  region: 'us-east-1',
+  accessKeyId: 'local',
+  secretAccessKey: 'local',
+  amzDate: '20261221T150000Z',
+  payload: '%PDF-1.7\n%%EOF!', // 1 byte changed
+});
+
+console.log('\n--- Tamper Proof ---');
+console.log({
+  originalSignature: signed.signature,
+  tamperedSignature: tampered.signature,
+  signaturesMatch: signed.signature === tampered.signature,
+});
+```
+
+**Check this part.** Prove tamper detection: altering a single byte of the payload changes the signature const tampered = signS3Request({ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-object-storage-s3-fundamentals-0152" file="sigv4-lab.mjs" title="Complete sigv4-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // sigv4-lab.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -253,7 +412,7 @@ console.log({
   signaturesMatch: signed.signature === tampered.signature,
 });
 ```
-
+::::
 Run it:
 
 ```bash
@@ -313,6 +472,30 @@ Notice how changing a single trailing byte (`\n` to `!`) alters `x-amz-content-s
 4. **URL Style Translation**: Given bucket `docuflow-prod`, region `eu-west-1`, and key `workspaces/w1/documents/d1/u1`, write both its **virtual-hosted-style** URL and its **path-style** URL.
 
 ---
+
+::::exercise{id="ex-m06-s3-canonicalization" type="your-turn" title="Use the signing lab to change one canonical request header while keeping its value in the ordinary request. Explain which byte sequence is signed and write an assertion showing why canonicalization must be deterministic."}
+**Your task.** Compare the canonical header text before deriving the signature. Header names are lowercased and sorted.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+For a character such as `€`, UTF-8 uses three bytes. `Buffer.byteLength('€', 'utf8')` returns `3`, while `'€'.length` returns `1` because JavaScript string length counts UTF-16 code units. Use byte length for upload limits and `Content-Length` checks. Verify the invariant with `node -e "console.log(Buffer.byteLength('€', 'utf8'))"`. Byte length still does not tell you whether the content is safe or valid for a particular file format.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
 
 ## References and Further Reading
 

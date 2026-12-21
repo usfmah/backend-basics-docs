@@ -47,6 +47,170 @@ flowchart TD
 
 Here is a minimal but complete OpenAPI 3.1 snippet illustrating the structure:
 
+**Build `openapi-contracts-lab.yaml` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · openapi: 3.1.0.** Add this immediately after the preceding part in `openapi-contracts-lab.yaml`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-openapi-contracts-0050
+openapi: 3.1.0
+info:
+  title: DocuFlow API
+  version: 1.0.0
+  description: Multi-tenant document intake, processing, search, and webhook platform.
+servers:
+  - url: http://127.0.0.1:3000
+    description: Local development server
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/workspaces/{workspaceId}/documents:
+    get:
+      operationId: listDocuments
+      summary: List documents in a workspace
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+```
+
+**Check this part.** description: Multi-tenant document intake, processing, search, and webhook platform. - url: http://127.0.0.1:3000 Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-openapi-contracts-0050-practice-1" type="testing-challenge" title="Verify the failure boundary in openapi-contracts-lab.yaml"}
+**Your task.** Trace one success and one failure through the unit you just added to `openapi-contracts-lab.yaml`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · description: Paginated list of documents.** Add this immediately after the preceding part in `openapi-contracts-lab.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-openapi-contracts-0050
+        '200':
+          description: Paginated list of documents
+          headers:
+            ETag:
+              description: Strong SHA-256 entity tag for conditional GET
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentListResponse'
+        '304':
+          description: Not Modified (If-None-Match matched current ETag)
+        '401':
+          $ref: '#/components/responses/ProblemDetailsError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque 32-byte random Bearer session token
+  schemas:
+    Document:
+      type: object
+      additionalProperties: false
+      required: [id, workspaceId, title, mimeType, status, pageCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+```
+
+**Check this part.** description: Paginated list of documents description: Strong SHA-256 entity tag for conditional GET Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · maxLength: 200.** Add this immediately after the preceding part in `openapi-contracts-lab.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-openapi-contracts-0050
+          type: string
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        mimeType:
+          type: string
+          enum: [application/pdf, text/plain]
+        status:
+          type: string
+          enum: [PENDING_UPLOAD, QUEUED, PROCESSING, INDEXED, FAILED]
+        pageCount:
+          type: [integer, 'null']
+    DocumentListResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Document'
+        pagination:
+          type: object
+          required: [limit, offset, total]
+          properties:
+            limit: { type: integer }
+            offset: { type: integer }
+            total: { type: integer }
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail]
+```
+
+**Check this part.** enum: [application/pdf, text/plain] enum: [PENDING_UPLOAD, QUEUED, PROCESSING, INDEXED, FAILED] Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · type: { type: string }.** Add this immediately after the preceding part in `openapi-contracts-lab.yaml`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```yaml part=guided-openapi-contracts-0050
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        requestId: { type: string }
+  responses:
+    ProblemDetailsError:
+      description: RFC 9457 Problem Details error response
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+```
+
+**Check this part.** status: { type: integer } requestId: { type: string } Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-openapi-contracts-0050" file="openapi-contracts-lab.yaml" title="Complete openapi-contracts-lab.yaml reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```yaml
 openapi: 3.1.0
 info:
@@ -156,7 +320,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
 ```
-
+::::
 ### Key OpenAPI 3.1 Improvements Over 3.0
 
 OpenAPI 3.1 achieves **100% compatibility with JSON Schema Draft 2020-12**. Two practical differences you will notice immediately:
@@ -214,6 +378,346 @@ Instead of assuming a running server obeys its OpenAPI specification, let's writ
 **Filename**: `openapi-contract-lab.mjs`
 **Dependencies**: Node.js 24 built-ins only (`node:http`)
 **Run command**: `node openapi-contract-lab.mjs`
+
+**Build `openapi-contracts-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 9 · openapi-contract-lab.mjs.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+// openapi-contract-lab.mjs
+import http from 'node:http';
+
+// 1. OpenAPI 3.1 Specification (source of truth)
+const openApiSpec = {
+  openapi: '3.1.0',
+  info: { title: 'DocuFlow Mini Contract', version: '1.0.0' },
+  paths: {
+    '/api/v1/workspaces/{workspaceId}/documents/{documentId}': {
+      get: {
+        operationId: 'getDocument',
+        responses: {
+          '200': {
+            description: 'Document details',
+            headers: {
+              etag: { required: true, schema: { type: 'string' } },
+            },
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Document' },
+              },
+            },
+          },
+          '404': {
+            description: 'Not found',
+            content: {
+              'application/problem+json': {
+                schema: { $ref: '#/components/schemas/ProblemDetails' },
+              },
+            },
+          },
+```
+
+**Check this part.** import http from 'node:http'; 1. OpenAPI 3.1 Specification (source of truth) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-openapi-contracts-0218-practice-1" type="testing-challenge" title="Verify the failure boundary in openapi-contracts-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `openapi-contracts-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 9 · components: {.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+        },
+      },
+    },
+  },
+  components: {
+    schemas: {
+      Document: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'workspaceId', 'title', 'status', 'pageCount'],
+        properties: {
+          id: { type: 'string', minLength: 1 },
+          workspaceId: { type: 'string', minLength: 1 },
+          title: { type: 'string', minLength: 1, maxLength: 200 },
+          status: {
+            type: 'string',
+            enum: ['PENDING_UPLOAD', 'QUEUED', 'PROCESSING', 'INDEXED', 'FAILED'],
+          },
+          pageCount: { type: ['integer', 'null'], minimum: 1 },
+        },
+      },
+      ProblemDetails: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'title', 'status', 'detail'],
+        properties: {
+          type: { type: 'string' },
+          title: { type: 'string' },
+          status: { type: 'integer' },
+          detail: { type: 'string' },
+        },
+```
+
+**Check this part.** additionalProperties: false, required: ['id', 'workspaceId', 'title', 'status', 'pageCount'], Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 9 · 2. Minimal JSON Schema 2020-12 Validator supporting $ref, types, enum, bounds, required, additionalProperties.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+      },
+    },
+  },
+};
+
+// 2. Minimal JSON Schema 2020-12 Validator supporting $ref, types, enum, bounds, required, additionalProperties
+function resolveRef(root, schema) {
+  if (!schema || !schema.$ref) return schema;
+  const parts = schema.$ref.replace(/^#\//, '').split('/');
+  let current = root;
+  for (const part of parts) {
+    current = current?.[part];
+  }
+  if (!current) throw new Error(`Unresolved $ref: ${schema.$ref}`);
+  return current;
+}
+
+function checkType(value, expectedType) {
+  if (expectedType === 'null') return value === null;
+  if (expectedType === 'array') return Array.isArray(value);
+  if (expectedType === 'integer') return typeof value === 'number' && Number.isInteger(value);
+  if (expectedType === 'object') return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === expectedType;
+}
+
+function validateValue(root, rawSchema, value, path = '$') {
+  const schema = resolveRef(root, rawSchema);
+  const errors = [];
+
+```
+
+**Check this part.** 2. Minimal JSON Schema 2020-12 Validator supporting $ref, types, enum, bounds, required, additionalProperties function resolveRef(root, schema) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 9 · if (schema.type) {.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+  if (schema.type) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!allowed.some((t) => checkType(value, t))) {
+      errors.push(`${path}: expected type ${allowed.join('|')}, got ${value === null ? 'null' : typeof value}`);
+      return errors;
+    }
+  }
+
+  if (schema.enum && !schema.enum.includes(value)) {
+    errors.push(`${path}: value ${JSON.stringify(value)} not in enum [${schema.enum.join(', ')}]`);
+  }
+
+  if (typeof value === 'string') {
+    if (schema.minLength !== undefined && value.length < schema.minLength) {
+      errors.push(`${path}: string length ${value.length} < minLength ${schema.minLength}`);
+    }
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+      errors.push(`${path}: string length ${value.length} > maxLength ${schema.maxLength}`);
+    }
+  }
+
+  if (typeof value === 'number') {
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      errors.push(`${path}: number ${value} < minimum ${schema.minimum}`);
+    }
+  }
+
+```
+
+**Check this part.** const allowed = Array.isArray(schema.type) ? schema.type : [schema.type]; if (!allowed.some((t) => checkType(value, t))) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 9 · if (typeof value === 'object' && value !== null && !Array.isArray(value)) {.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    for (const reqKey of schema.required ?? []) {
+      if (!(reqKey in value)) {
+        errors.push(`${path}: missing required property "${reqKey}"`);
+      }
+    }
+    const props = schema.properties ?? {};
+    for (const [k, v] of Object.entries(value)) {
+      if (props[k]) {
+        errors.push(...validateValue(root, props[k], v, `${path}.${k}`));
+      } else if (schema.additionalProperties === false) {
+        errors.push(`${path}: unexpected property "${k}" (additionalProperties: false)`);
+      }
+    }
+  }
+
+  return errors;
+}
+
+function validateHttpResponse(spec, pathTemplate, method, res, body) {
+  const op = spec.paths[pathTemplate]?.[method.toLowerCase()];
+  if (!op) return [`Operation ${method} ${pathTemplate} not defined in OpenAPI spec`];
+
+  const respSpec = op.responses[String(res.status)];
+  if (!respSpec) return [`Undocumented HTTP status ${res.status} for ${method} ${pathTemplate}`];
+
+```
+
+**Check this part.** if (typeof value === 'object' && value !== null && !Array.isArray(value)) { for (const reqKey of schema.required ?? []) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-openapi-contracts-0218-practice-2" type="testing-challenge" title="Verify the failure boundary in openapi-contracts-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `openapi-contracts-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 6 of 9 · const errors = [];.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+  const errors = [];
+  for (const [hdrName, hdrDef] of Object.entries(respSpec.headers ?? {})) {
+    if (hdrDef.required && !res.headers.get(hdrName)) {
+      errors.push(`Missing required response header "${hdrName}"`);
+    }
+  }
+
+  const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+  const mediaSpec = respSpec.content?.[contentType];
+  if (!mediaSpec) {
+    errors.push(`Undocumented Content-Type "${contentType}" for status ${res.status}`);
+    return errors;
+  }
+
+  errors.push(...validateValue(spec, mediaSpec.schema, body));
+  return errors;
+}
+
+```
+
+**Check this part.** for (const [hdrName, hdrDef] of Object.entries(respSpec.headers ?? {})) { if (hdrDef.required && !res.headers.get(hdrName)) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 9 · 3. Simulated Server with 2 compliant endpoints and 1 drifted endpoint.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+// 3. Simulated Server with 2 compliant endpoints and 1 drifted endpoint
+const server = http.createServer((req, res) => {
+  if (req.url === '/api/v1/workspaces/acme/documents/doc_ok') {
+    res.writeHead(200, { 'Content-Type': 'application/json', ETag: '"a1b2c3d4"' });
+    res.end(
+      JSON.stringify({
+        id: 'doc_ok',
+        workspaceId: 'acme',
+        title: 'Q4 Report.pdf',
+        status: 'INDEXED',
+        pageCount: 14,
+      }),
+    );
+    return;
+  }
+
+```
+
+**Check this part.** 3. Simulated Server with 2 compliant endpoints and 1 drifted endpoint const server = http.createServer((req, res) => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 8 of 9 · if (req.url === '/api/v1/workspaces/acme/documents/doc_drifted') {.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+  if (req.url === '/api/v1/workspaces/acme/documents/doc_drifted') {
+    // Contract drift bugs: missing ETag, string pageCount, leaked internal field
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        id: 'doc_drifted',
+        workspaceId: 'acme',
+        title: 'Broken.pdf',
+        status: 'DONE', // invalid enum!
+        pageCount: '14', // wrong type!
+        internalSecretNote: 'leaked', // violates additionalProperties: false!
+      }),
+    );
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'application/problem+json' });
+  res.end(
+    JSON.stringify({
+      type: 'https://docuflow.example/problems/not-found',
+      title: 'Not Found',
+      status: 404,
+      detail: 'Document does not exist in workspace.',
+    }),
+  );
+});
+
+```
+
+**Check this part.** if (req.url === '/api/v1/workspaces/acme/documents/doc_drifted') { Contract drift bugs: missing ETag, string pageCount, leaked internal field Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 9 of 9 · await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));.** Add this immediately after the preceding part in `openapi-contracts-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-openapi-contracts-0218
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const base = `http://127.0.0.1:${port}`;
+const routeTemplate = '/api/v1/workspaces/{workspaceId}/documents/{documentId}';
+
+for (const docId of ['doc_ok', 'doc_missing', 'doc_drifted']) {
+  const res = await fetch(`${base}/api/v1/workspaces/acme/documents/${docId}`);
+  const body = await res.json();
+  const violations = validateHttpResponse(openApiSpec, routeTemplate, 'GET', res, body);
+  console.log(`\nGET .../documents/${docId} (HTTP ${res.status}):`);
+  if (violations.length === 0) {
+    console.log('  PASS — response conforms strictly to OpenAPI 3.1 contract');
+  } else {
+    console.log('  FAIL — contract violations detected:');
+    for (const v of violations) console.log(`   - ${v}`);
+  }
+}
+
+server.close();
+```
+
+**Check this part.** await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); const { port } = server.address(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-openapi-contracts-0218" file="openapi-contracts-lab.mjs" title="Complete openapi-contracts-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```js
 // openapi-contract-lab.mjs
@@ -441,7 +945,7 @@ for (const docId of ['doc_ok', 'doc_missing', 'doc_drifted']) {
 
 server.close();
 ```
-
+::::
 **Expected output**:
 
 ```text

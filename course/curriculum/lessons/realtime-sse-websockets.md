@@ -169,6 +169,241 @@ Let's build a runnable Node.js 24 SSE server and client without any frameworks. 
 **Dependencies**: Node.js 24 built-ins only (`node:http`)
 **Run command**: `node sse-wire-lab.mjs`
 
+**Build `realtime-sse-websockets-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · sse-wire-lab.mjs.** Add this immediately after the preceding part in `realtime-sse-websockets-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-realtime-sse-websockets-0172
+// sse-wire-lab.mjs
+import http from 'node:http';
+
+// Simulated event log (in production, backed by PostgreSQL or Redis Streams)
+const eventLog = [
+  { id: 1, event: 'status', data: { documentId: 'doc_42', status: 'PENDING_UPLOAD' } },
+  { id: 2, event: 'status', data: { documentId: 'doc_42', status: 'QUEUED' } },
+  { id: 3, event: 'status', data: { documentId: 'doc_42', status: 'PROCESSING' } },
+  { id: 4, event: 'status', data: { documentId: 'doc_42', status: 'INDEXED', pageCount: 7 } },
+];
+
+const activeStreams = new Set();
+
+function writeSseFrame(res, { id, event, data }) {
+  res.write(`id: ${id}\n`);
+  res.write(`event: ${event}\n`);
+  res.write(`data: ${JSON.stringify(data)}\n\n`);
+}
+
+const server = http.createServer((req, res) => {
+  if (req.url !== '/events') {
+    res.writeHead(404).end('Not Found');
+    return;
+  }
+
+```
+
+**Check this part.** import http from 'node:http'; Simulated event log (in production, backed by PostgreSQL or Redis Streams) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-realtime-sse-websockets-0172-practice-1" type="testing-challenge" title="Verify the failure boundary in realtime-sse-websockets-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `realtime-sse-websockets-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · Verify Bearer token at stream open.** Add this immediately after the preceding part in `realtime-sse-websockets-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-realtime-sse-websockets-0172
+  // Verify Bearer token at stream open
+  if (req.headers.authorization !== 'Bearer demo-session-token') {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Unauthorized' }));
+    return;
+  }
+
+  const lastEventId = Number(req.headers['last-event-id'] ?? 0);
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write('retry: 1000\n\n');
+
+  activeStreams.add(res);
+
+  // Queue events strictly after Last-Event-ID
+  const pending = eventLog.filter((item) => item.id > lastEventId);
+  let idx = 0;
+
+```
+
+**Check this part.** Verify Bearer token at stream open if (req.headers.authorization !== 'Bearer demo-session-token') { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · const timer = setInterval(() => {.** Add this immediately after the preceding part in `realtime-sse-websockets-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-realtime-sse-websockets-0172
+  const timer = setInterval(() => {
+    if (idx < pending.length) {
+      writeSseFrame(res, pending[idx++]);
+    } else {
+      // Send comment heartbeat when caught up, then close for demo completion
+      res.write(': heartbeat\n\n');
+      clearInterval(timer);
+      activeStreams.delete(res);
+      res.end();
+    }
+  }, 80);
+
+  req.on('close', () => {
+    clearInterval(timer);
+    activeStreams.delete(res);
+  });
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const endpoint = `http://127.0.0.1:${port}/events`;
+
+```
+
+**Check this part.** const timer = setInterval(() => { if (idx < pending.length) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · Minimal SSE line-buffer parser using Fetch ReadableStream.** Add this immediately after the preceding part in `realtime-sse-websockets-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-realtime-sse-websockets-0172
+// Minimal SSE line-buffer parser using Fetch ReadableStream
+async function consumeStream({ lastEventId, stopAfterCount }) {
+  const headers = {
+    Accept: 'text/event-stream',
+    Authorization: 'Bearer demo-session-token',
+  };
+  if (lastEventId !== undefined) {
+    headers['Last-Event-ID'] = String(lastEventId);
+  }
+
+  const controller = new AbortController();
+  const res = await fetch(endpoint, { headers, signal: controller.signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const received = [];
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let boundary;
+      while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+        const rawBlock = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+
+```
+
+**Check this part.** Minimal SSE line-buffer parser using Fetch ReadableStream async function consumeStream({ lastEventId, stopAfterCount }) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-realtime-sse-websockets-0172-practice-2" type="testing-challenge" title="Verify the failure boundary in realtime-sse-websockets-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `realtime-sse-websockets-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · if (!rawBlock.trim() || rawBlock.startsWith(':')) continue;.** Add this immediately after the preceding part in `realtime-sse-websockets-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-realtime-sse-websockets-0172
+        if (!rawBlock.trim() || rawBlock.startsWith(':')) continue;
+
+        const parsed = { id: null, event: 'message', data: '' };
+        for (const line of rawBlock.split('\n')) {
+          if (line.startsWith('id:')) parsed.id = Number(line.slice(3).trim());
+          else if (line.startsWith('event:')) parsed.event = line.slice(6).trim();
+          else if (line.startsWith('data:')) parsed.data += line.slice(5).trim();
+        }
+        if (parsed.data) {
+          received.push(parsed);
+          if (stopAfterCount && received.length >= stopAfterCount) {
+            controller.abort();
+            return received;
+          }
+        }
+      }
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') throw err;
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return received;
+}
+
+console.log('--- Phase 1: Client connects and drops after 2 events ---');
+const firstBatch = await consumeStream({ stopAfterCount: 2 });
+for (const ev of firstBatch) {
+  console.log(`Received #${ev.id} [${ev.event}]: ${ev.data}`);
+}
+
+```
+
+**Check this part.** if (!rawBlock.trim() || rawBlock.startsWith(':')) continue; const parsed = { id: null, event: 'message', data: '' }; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · const resumeCursor = firstBatch.at(-1).id;.** Add this immediately after the preceding part in `realtime-sse-websockets-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-realtime-sse-websockets-0172
+const resumeCursor = firstBatch.at(-1).id;
+console.log(`\n--- Phase 2: Client reconnects with Last-Event-ID: ${resumeCursor} ---`);
+const secondBatch = await consumeStream({ lastEventId: resumeCursor });
+for (const ev of secondBatch) {
+  console.log(`Received #${ev.id} [${ev.event}]: ${ev.data}`);
+}
+
+console.log(`\nActive leaked streams on server: ${activeStreams.size}`);
+server.close();
+```
+
+**Check this part.** const resumeCursor = firstBatch.at(-1).id; console.log(`\n--- Phase 2: Client reconnects with Last-Event-ID: ${resumeCursor} ---`); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-realtime-sse-websockets-0172" file="realtime-sse-websockets-lab.mjs" title="Complete realtime-sse-websockets-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // sse-wire-lab.mjs
 import http from 'node:http';
@@ -311,7 +546,7 @@ for (const ev of secondBatch) {
 console.log(`\nActive leaked streams on server: ${activeStreams.size}`);
 server.close();
 ```
-
+::::
 **Expected output**:
 
 ```text

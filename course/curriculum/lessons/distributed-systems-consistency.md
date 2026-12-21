@@ -140,6 +140,163 @@ Let's run a self-contained Node.js 24 simulation demonstrating both (1) **Lampor
 **Dependencies**: Node.js 24 built-ins only
 **Run command**: `node distributed-fencing-lab.mjs`
 
+**Build `distributed-systems-consistency-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 4 · distributed-fencing-lab.mjs.** Add this immediately after the preceding part in `distributed-systems-consistency-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-distributed-systems-consistency-0143
+// distributed-fencing-lab.mjs
+
+// --- Part 1: Lamport Logical Clocks vs Skewed Wall Clocks ---
+class NodeWithClocks {
+  constructor(name, wallClockSkewMs) {
+    this.name = name;
+    this.wallClockSkewMs = wallClockSkewMs;
+    this.lamport = 0;
+  }
+
+  wallNow() {
+    return Date.now() + this.wallClockSkewMs;
+  }
+
+  localEvent(label) {
+    this.lamport += 1;
+    return { node: this.name, label, wallMs: this.wallNow(), lamport: this.lamport };
+  }
+
+  send(label) {
+    this.lamport += 1;
+    return { from: this.name, label, wallMs: this.wallNow(), lamport: this.lamport };
+  }
+
+  receive(msg, label) {
+    this.lamport = Math.max(this.lamport, msg.lamport) + 1;
+    return { node: this.name, label, wallMs: this.wallNow(), lamport: this.lamport };
+  }
+}
+
+```
+
+**Check this part.** distributed-fencing-lab.mjs - Part 1: Lamport Logical Clocks vs Skewed Wall Clocks --- Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-distributed-systems-consistency-0143-practice-1" type="testing-challenge" title="Verify the failure boundary in distributed-systems-consistency-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `distributed-systems-consistency-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 4 · console.log('=== Part 1: Lamport Clocks Overcome Physical Clock Skew ===');.** Add this immediately after the preceding part in `distributed-systems-consistency-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-distributed-systems-consistency-0143
+console.log('=== Part 1: Lamport Clocks Overcome Physical Clock Skew ===');
+const apiNode = new NodeWithClocks('api-1', +5000); // Wall clock is 5 seconds FAST!
+const workerNode = new NodeWithClocks('worker-1', -2000); // Wall clock is 2 seconds SLOW!
+
+const ev1 = apiNode.send('enqueue(QUEUED)');
+const ev2 = workerNode.receive(ev1, 'start(PROCESSING)');
+const ev3 = workerNode.localEvent('complete(INDEXED)');
+
+console.log('Event 1 (causal first) :', { label: ev1.label, wallMs: ev1.wallMs, lamport: ev1.lamport });
+console.log('Event 2 (causal second):', { label: ev2.label, wallMs: ev2.wallMs, lamport: ev2.lamport });
+console.log('Event 3 (causal third) :', { label: ev3.label, wallMs: ev3.wallMs, lamport: ev3.lamport });
+console.log(`Wall-clock ordering says ev1 < ev3?    ${ev1.wallMs < ev3.wallMs}  (WRONG due to NTP skew!)`);
+console.log(`Lamport ordering says ev1 < ev3?       ${ev1.lamport < ev3.lamport}  (GUARANTEED CORRECT)`);
+
+// --- Part 2: Distributed Lock Lease Pause + Fencing Token Defense ---
+class LeaseService {
+  constructor() {
+    this.tokenSeq = 0;
+    this.holder = null;
+    this.expiresAt = 0;
+  }
+
+  acquire(workerId, ttlMs, nowMs) {
+    if (this.holder && nowMs < this.expiresAt) return null;
+    this.tokenSeq += 1;
+    this.holder = workerId;
+    this.expiresAt = nowMs + ttlMs;
+    return { workerId, token: this.tokenSeq, expiresAt: this.expiresAt };
+  }
+}
+
+```
+
+**Check this part.** console.log('=== Part 1: Lamport Clocks Overcome Physical Clock Skew ==='); const apiNode = new NodeWithClocks('api-1', +5000); // Wall clock is 5 seconds FAST! Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 4 · class FencedDocumentStore {.** Add this immediately after the preceding part in `distributed-systems-consistency-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-distributed-systems-consistency-0143
+class FencedDocumentStore {
+  constructor() {
+    this.status = 'QUEUED';
+    this.highestToken = 0;
+  }
+
+  write(workerId, token, newStatus) {
+    if (token < this.highestToken) {
+      return {
+        accepted: false,
+        reason: `STALE_FENCING_TOKEN (got ${token}, store already saw ${this.highestToken})`,
+        currentStatus: this.status,
+      };
+    }
+    this.highestToken = token;
+    this.status = newStatus;
+    return { accepted: true, currentStatus: this.status, appliedToken: token };
+  }
+}
+
+console.log('\n=== Part 2: Fencing Token Defeating a Paused Zombie Worker ===');
+const leaseSvc = new LeaseService();
+const store = new FencedDocumentStore();
+
+let simClock = 1000;
+const lease1 = leaseSvc.acquire('worker-A', 5000, simClock);
+console.log('t=1000ms worker-A acquires lease:', lease1);
+
+```
+
+**Check this part.** class FencedDocumentStore { write(workerId, token, newStatus) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 4 · worker-A experiences a 7000ms GC pause; simClock advances past its 5000ms TTL.** Add this immediately after the preceding part in `distributed-systems-consistency-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-distributed-systems-consistency-0143
+// worker-A experiences a 7000ms GC pause; simClock advances past its 5000ms TTL
+simClock += 7000;
+const lease2 = leaseSvc.acquire('worker-B', 5000, simClock);
+console.log('t=8000ms worker-B acquires lease after worker-A TTL expired:', lease2);
+
+// worker-B finishes cleanly and writes INDEXED with token=2
+console.log('t=8500ms worker-B writes INDEXED:', store.write('worker-B', lease2.token, 'INDEXED'));
+
+// worker-A wakes up from GC pause and tries to write FAILED with stale token=1
+console.log('t=9000ms worker-A wakes up and attempts stale write:', store.write('worker-A', lease1.token, 'FAILED'));
+console.log('Final protected store state:', { status: store.status, highestToken: store.highestToken });
+```
+
+**Check this part.** worker-A experiences a 7000ms GC pause; simClock advances past its 5000ms TTL const lease2 = leaseSvc.acquire('worker-B', 5000, simClock); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-distributed-systems-consistency-0143" file="distributed-systems-consistency-lab.mjs" title="Complete distributed-systems-consistency-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // distributed-fencing-lab.mjs
 
@@ -242,7 +399,7 @@ console.log('t=8500ms worker-B writes INDEXED:', store.write('worker-B', lease2.
 console.log('t=9000ms worker-A wakes up and attempts stale write:', store.write('worker-A', lease1.token, 'FAILED'));
 console.log('Final protected store state:', { status: store.status, highestToken: store.highestToken });
 ```
-
+::::
 **Expected output**:
 
 ```text
@@ -279,6 +436,30 @@ Final protected store state: { status: 'INDEXED', highestToken: 2 }
 3. **PACELC Classification**: Classify DocuFlow's three data layers—(a) PostgreSQL `documents` table on Primary, (b) Redis `/counts` cache, and (c) PostgreSQL async read replica—in terms of consistency model and PACELC trade-offs.
 
 ---
+
+::::exercise{id="ex-m10-clock-order" type="predict-output" title="Two replicas report timestamps that differ by 800 ms. Predict which write wins under last-write-wins and describe a safer invariant for a bank balance update."}
+**Your task.** Wall-clock order can differ from causal order and replica clocks drift.
+
+**Constraints.** Use only concepts introduced in this lesson. Keep the example isolated and state the assumption behind your answer.
+
+**Acceptance criteria.** Your response includes a reproducible check, the expected result, and one limitation of the chosen approach.
+
+:::hint{title="Start with the invariant"}
+Write down which state or behavior must remain true when the request is repeated or a dependency fails.
+:::
+
+:::hint{title="Choose one observable check"}
+Turn the invariant into an assertion, query result, route status, or measured plan that another learner can reproduce.
+:::
+
+:::solution
+Last-write-wins selects the value paired with the greatest timestamp, regardless of which update was causally later. An 800 ms clock skew can therefore let an older write overwrite a newer one. A bank balance should preserve an invariant such as “a debit succeeds only when the current balance is at least the debit amount”; use a transactional conditional update or a serialized ledger operation instead of wall-clock ordering. Verify with two concurrent debits whose sum exceeds the balance: at most one may succeed. This assumes one authoritative transaction boundary; multi-region ledgers need a stronger coordination design.
+
+**Trade-off.** The reference answer assumes the scale and failure model stated in the prompt. Different workloads can justify another design if the same invariant is verified.
+
+**Verification.** Complete the task in the lesson’s existing lab or test file, run its stated command, and compare the observed result with the acceptance criteria.
+:::
+::::
 
 ## References and Further Reading
 

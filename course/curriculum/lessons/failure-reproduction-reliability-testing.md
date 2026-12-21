@@ -101,6 +101,373 @@ Let's write a complete, runnable reliability test suite using Node.js 24's built
 
 Save as `reliability-suite.test.mjs` (uses **Node.js 24 built-ins only**):
 
+**Build `reliability-suite.test.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 10 · reliability-suite.test.mjs.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+// reliability-suite.test.mjs
+// Run with: node --test reliability-suite.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+
+// --- Reusable Deterministic Fault Injector ---
+class FaultInjector {
+  constructor(script = []) {
+    this.script = [...script];
+    this.calls = 0;
+  }
+
+  async run(fn, signal) {
+    this.calls++;
+    const step = this.script.shift();
+    if (!step) return fn(signal);
+
+```
+
+**Check this part.** reliability-suite.test.mjs Run with: node --test reliability-suite.test.mjs Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-failure-reproduction-reliability-testing-0104-practice-1" type="testing-challenge" title="Verify the failure boundary in reliability-suite.test.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `reliability-suite.test.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 10 · if (step.type === 'delay') {.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+    if (step.type === 'delay') {
+      await delay(step.ms, undefined, { signal });
+      return fn(signal);
+    }
+    if (step.type === 'error') {
+      const err = new Error(step.message);
+      err.code = step.code;
+      err.retryable = step.retryable ?? false;
+      throw err;
+    }
+    return fn(signal);
+  }
+}
+
+// --- Fake Transactional Store with Rollback Support ---
+class FakeDb {
+  constructor() {
+    this.documents = new Map();
+    this.quotaUsed = 0;
+    this.closed = false;
+    this.failQuotaUpdate = false;
+  }
+
+```
+
+**Check this part.** if (step.type === 'delay') { await delay(step.ms, undefined, { signal }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 10 · async transaction(work) {.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+  async transaction(work) {
+    if (this.closed) throw new Error('Database pool is closed');
+    const snapshotDocs = new Map(this.documents);
+    const snapshotQuota = this.quotaUsed;
+    try {
+      return await work({
+        insertDoc: async (id, record) => {
+          this.documents.set(id, record);
+        },
+        addQuota: async (bytes) => {
+          if (this.failQuotaUpdate) {
+            throw new Error('Simulated mid-transaction disk I/O failure');
+          }
+          this.quotaUsed += bytes;
+        },
+      });
+    } catch (err) {
+      // Deterministic rollback
+      this.documents = snapshotDocs;
+      this.quotaUsed = snapshotQuota;
+      throw err;
+    }
+  }
+
+  async close() {
+    this.closed = true;
+  }
+}
+
+```
+
+**Check this part.** async transaction(work) { if (this.closed) throw new Error('Database pool is closed'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 10 · - System Under Test: Resilient Document Intake Service ---.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+// --- System Under Test: Resilient Document Intake Service ---
+class DocumentIntakeService {
+  constructor({ db, storageFault, attemptTimeoutMs = 60, maxRetries = 2 }) {
+    this.db = db;
+    this.storageFault = storageFault;
+    this.attemptTimeoutMs = attemptTimeoutMs;
+    this.maxRetries = maxRetries;
+    this.idempotencyCache = new Map();
+    this.shuttingDown = false;
+    this.inFlight = new Set();
+  }
+
+  async upload({ idempotencyKey, docId, bytes, workDelayMs = 0 }) {
+    if (this.shuttingDown) {
+      const err = new Error('Service is shutting down');
+      err.status = 503;
+      throw err;
+    }
+    if (this.idempotencyCache.has(idempotencyKey)) {
+      return this.idempotencyCache.get(idempotencyKey);
+    }
+
+```
+
+**Check this part.** - System Under Test: Resilient Document Intake Service --- class DocumentIntakeService { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 10 · const promise = this.#executeUpload({ idempotencyKey, docId, bytes, workDelayMs });.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+    const promise = this.#executeUpload({ idempotencyKey, docId, bytes, workDelayMs });
+    this.inFlight.add(promise);
+    try {
+      const result = await promise;
+      this.idempotencyCache.set(idempotencyKey, result);
+      return result;
+    } finally {
+      this.inFlight.delete(promise);
+    }
+  }
+
+  async #executeUpload({ docId, bytes, workDelayMs }) {
+    // Step 1: Upload bytes to object storage with bounded timeout + retry on transient errors
+    let uploaded = false;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      const signal = AbortSignal.timeout(this.attemptTimeoutMs);
+      try {
+        await this.storageFault.run(async (sig) => {
+          if (workDelayMs > 0) await delay(workDelayMs, undefined, { signal: sig });
+          return { key: `acme/${docId}` };
+        }, signal);
+        uploaded = true;
+        break;
+      } catch (err) {
+        const isRetryable =
+          err?.retryable === true ||
+          err?.name === 'TimeoutError' ||
+          err?.cause?.name === 'TimeoutError';
+        if (!isRetryable || attempt === this.maxRetries) throw err;
+        await delay(5 * (attempt + 1)); // short deterministic backoff for tests
+      }
+```
+
+**Check this part.** const promise = this.#executeUpload({ idempotencyKey, docId, bytes, workDelayMs }); this.inFlight.add(promise); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 10 · assert.equal(uploaded, true);.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+    }
+
+    assert.equal(uploaded, true);
+
+    // Step 2: Persist metadata + quota atomically
+    await this.db.transaction(async (tx) => {
+      await tx.insertDoc(docId, { docId, bytes, status: 'QUEUED' });
+      await tx.addQuota(bytes);
+    });
+
+    return { docId, status: 'QUEUED', bytes };
+  }
+
+  async shutdown() {
+    this.shuttingDown = true;
+    await Promise.allSettled([...this.inFlight]);
+    await this.db.close();
+  }
+}
+
+// --- Automated Reliability Test Suite ---
+
+test('recovers from transient ECONNRESET failures and keeps retries idempotent', async () => {
+  const db = new FakeDb();
+  const storageFault = new FaultInjector([
+    { type: 'error', code: 'ECONNRESET', message: 'socket hang up', retryable: true },
+    { type: 'error', code: '503', message: 'SlowDown', retryable: true },
+  ]);
+  const service = new DocumentIntakeService({ db, storageFault, maxRetries: 2 });
+
+```
+
+**Check this part.** assert.equal(uploaded, true); Step 2: Persist metadata + quota atomically Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-failure-reproduction-reliability-testing-0104-practice-2" type="testing-challenge" title="Verify the failure boundary in reliability-suite.test.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `reliability-suite.test.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 7 of 10 · const first = await service.upload({ idempotencyKey: 'key-1', docId: 'doc-1', bytes: 1024 });.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+  const first = await service.upload({ idempotencyKey: 'key-1', docId: 'doc-1', bytes: 1024 });
+  const duplicate = await service.upload({ idempotencyKey: 'key-1', docId: 'doc-1', bytes: 1024 });
+
+  assert.deepEqual(first, { docId: 'doc-1', status: 'QUEUED', bytes: 1024 });
+  assert.deepEqual(duplicate, first);
+  assert.equal(storageFault.calls, 3, 'Should succeed on 3rd attempt and skip S3 on idempotent replay');
+  assert.equal(db.documents.size, 1);
+  assert.equal(db.quotaUsed, 1024);
+});
+
+test('fails fast on permanent validation error without retrying', async () => {
+  const db = new FakeDb();
+  const storageFault = new FaultInjector([
+    { type: 'error', code: 'INVALID_PDF', message: 'Malformed header', retryable: false },
+  ]);
+  const service = new DocumentIntakeService({ db, storageFault, maxRetries: 3 });
+
+  await assert.rejects(
+    () => service.upload({ idempotencyKey: 'key-2', docId: 'doc-2', bytes: 512 }),
+    /Malformed header/,
+  );
+  assert.equal(storageFault.calls, 1, 'Permanent errors must never be retried');
+  assert.equal(db.documents.size, 0);
+});
+
+```
+
+**Check this part.** const first = await service.upload({ idempotencyKey: 'key-1', docId: 'doc-1', bytes: 1024 }); const duplicate = await service.upload({ idempotencyKey: 'key-1', docId: 'doc-1', bytes: 1024 }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 8 of 10 · test('aborts hung storage call within bounded attemptTimeoutMs', async () => {.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+test('aborts hung storage call within bounded attemptTimeoutMs', async () => {
+  const db = new FakeDb();
+  const storageFault = new FaultInjector([
+    { type: 'delay', ms: 5000 }, // Blackholed socket
+  ]);
+  const service = new DocumentIntakeService({
+    db,
+    storageFault,
+    attemptTimeoutMs: 40,
+    maxRetries: 0,
+  });
+
+  const start = performance.now();
+  await assert.rejects(
+    () => service.upload({ idempotencyKey: 'key-3', docId: 'doc-3', bytes: 256 }),
+    (err) => err.name === 'TimeoutError' || err.cause?.name === 'TimeoutError',
+  );
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < 250, `Expected fast abort near 40ms, got ${elapsed.toFixed(1)}ms`);
+});
+
+test('rolls back document insert when quota update fails mid-transaction', async () => {
+  const db = new FakeDb();
+  db.failQuotaUpdate = true;
+  const service = new DocumentIntakeService({ db, storageFault: new FaultInjector() });
+
+```
+
+**Check this part.** test('aborts hung storage call within bounded attemptTimeoutMs', async () => { const storageFault = new FaultInjector([ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 9 of 10 · await assert.rejects(.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+  await assert.rejects(
+    () => service.upload({ idempotencyKey: 'key-4', docId: 'doc-4', bytes: 4096 }),
+    /mid-transaction/,
+  );
+  assert.equal(db.documents.size, 0, 'Rolled-back document must not remain in DB');
+  assert.equal(db.quotaUsed, 0, 'Quota must remain unchanged');
+});
+
+test('drains in-flight upload on shutdown while rejecting new work with 503', async () => {
+  const db = new FakeDb();
+  const service = new DocumentIntakeService({
+    db,
+    storageFault: new FaultInjector(),
+    attemptTimeoutMs: 300,
+  });
+
+  const inFlight = service.upload({
+    idempotencyKey: 'key-5',
+    docId: 'doc-5',
+    bytes: 2048,
+    workDelayMs: 60,
+  });
+
+  await delay(15);
+  const shutdownPromise = service.shutdown();
+
+```
+
+**Check this part.** () => service.upload({ idempotencyKey: 'key-4', docId: 'doc-4', bytes: 4096 }), assert.equal(db.documents.size, 0, 'Rolled-back document must not remain in DB'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 10 of 10 · New upload during shutdown must fail fast with 503.** Add this immediately after the preceding part in `reliability-suite.test.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-failure-reproduction-reliability-testing-0104
+  // New upload during shutdown must fail fast with 503
+  await assert.rejects(
+    () => service.upload({ idempotencyKey: 'key-6', docId: 'doc-6', bytes: 100 }),
+    (err) => err.status === 503,
+  );
+
+  // In-flight upload must still complete cleanly before DB closes
+  const completed = await inFlight;
+  await shutdownPromise;
+
+  assert.equal(completed.status, 'QUEUED');
+  assert.equal(db.documents.has('doc-5'), true);
+  assert.equal(db.closed, true);
+});
+```
+
+**Check this part.** New upload during shutdown must fail fast with 503 () => service.upload({ idempotencyKey: 'key-6', docId: 'doc-6', bytes: 100 }), Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-failure-reproduction-reliability-testing-0104" file="reliability-suite.test.mjs" title="Complete reliability-suite.test.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // reliability-suite.test.mjs
 // Run with: node --test reliability-suite.test.mjs
@@ -347,7 +714,7 @@ test('drains in-flight upload on shutdown while rejecting new work with 503', as
   assert.equal(db.closed, true);
 });
 ```
-
+::::
 Run the suite:
 
 ```bash

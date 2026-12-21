@@ -149,6 +149,206 @@ Notice `@Transform` trims leading/trailing whitespace *before* `@IsNotEmpty()` r
 
 Create `src/search/search.service.ts`:
 
+**Build `src/search/dto/search-query.dto.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · src/search/search.service.ts.** Add this immediately after the preceding part in `src/search/dto/search-query.dto.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0152
+// src/search/search.service.ts
+import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service.js';
+
+export interface SearchHit {
+  id: string;
+  title: string;
+  mimeType: string;
+  pageCount: number | null;
+  rank: number;
+  snippet: string;
+  updatedAt: string;
+}
+
+export interface SearchResult {
+  query: string;
+  total: number;
+  limit: number;
+  offset: number;
+  items: SearchHit[];
+}
+
+```
+
+**Check this part.** src/search/search.service.ts import { Injectable } from '@nestjs/common'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-postgres-search-0152-practice-1" type="testing-challenge" title="Verify the failure boundary in search-query.dto.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `src/search/dto/search-query.dto.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · interface SearchRow {.** Add this immediately after the preceding part in `src/search/dto/search-query.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0152
+interface SearchRow {
+  id: string;
+  title: string;
+  mime_type: string;
+  page_count: number | null;
+  rank: number;
+  snippet: string;
+  updated_at: Date | string;
+  total_count: number;
+}
+
+@Injectable()
+export class SearchService {
+  constructor(private readonly db: DatabaseService) {}
+
+  async searchWorkspaceDocuments(params: {
+    workspaceId: string;
+    query: string;
+    limit: number;
+    offset: number;
+  }): Promise<SearchResult> {
+    const { workspaceId, query, limit, offset } = params;
+
+```
+
+**Check this part.** page_count: number | null; updated_at: Date | string; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · const sql = `.** Add this immediately after the preceding part in `src/search/dto/search-query.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0152
+    const sql = `
+      WITH parsed AS (
+        SELECT websearch_to_tsquery('english', $2) AS tsq
+      ),
+      matched AS (
+        SELECT
+          d.id,
+          d.title,
+          d.mime_type,
+          d.page_count,
+          d.extracted_text,
+          d.updated_at,
+          ts_rank_cd(d.search_vector, parsed.tsq, 32)::float8 AS rank,
+          COUNT(*) OVER ()::int AS total_count
+        FROM documents d
+        CROSS JOIN parsed
+        WHERE d.workspace_id = $1
+          AND d.status = 'INDEXED'
+          AND parsed.tsq <> ''::tsquery
+          AND d.search_vector @@ parsed.tsq
+        ORDER BY rank DESC, d.updated_at DESC, d.id ASC
+        LIMIT $3
+        OFFSET $4
+      )
+      SELECT
+        m.id,
+        m.title,
+        m.mime_type,
+        m.page_count,
+        m.rank,
+        m.updated_at,
+```
+
+**Check this part.** SELECT websearch_to_tsquery('english', $2) AS tsq ts_rank_cd(d.search_vector, parsed.tsq, 32)::float8 AS rank, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-postgres-search-0152-practice-2" type="testing-challenge" title="Verify the failure boundary in search-query.dto.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `src/search/dto/search-query.dto.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · m.total_count,.** Add this immediately after the preceding part in `src/search/dto/search-query.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0152
+        m.total_count,
+        ts_headline(
+          'english',
+          coalesce(m.extracted_text, m.title),
+          parsed.tsq,
+          'StartSel=<mark>, StopSel=</mark>, MaxFragments=2, MaxWords=25, MinWords=10, FragmentDelimiter= ... '
+        ) AS snippet
+      FROM matched m
+      CROSS JOIN parsed
+      ORDER BY m.rank DESC, m.updated_at DESC, m.id ASC;
+    `;
+
+    const result = await this.db.query<SearchRow>(sql, [workspaceId, query, limit, offset]);
+
+    const total = result.rows.length > 0 ? result.rows[0].total_count : 0;
+
+```
+
+**Check this part.** coalesce(m.extracted_text, m.title), 'StartSel=<mark>, StopSel=</mark>, MaxFragments=2, MaxWords=25, MinWords=10, FragmentDelimiter= ... ' Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · items: result.rows.map((row) => ({.** Add this immediately after the preceding part in `src/search/dto/search-query.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0152
+    return {
+      query,
+      total,
+      limit,
+      offset,
+      items: result.rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        mimeType: row.mime_type,
+        pageCount: row.page_count,
+        rank: Number(row.rank.toFixed(6)),
+        snippet: row.snippet,
+        updatedAt:
+          row.updated_at instanceof Date
+            ? row.updated_at.toISOString()
+            : new Date(row.updated_at).toISOString(),
+      })),
+    };
+  }
+}
+```
+
+**Check this part.** items: result.rows.map((row) => ({ pageCount: row.page_count, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-postgres-search-0152" file="src/search/dto/search-query.dto.ts" title="Complete search-query.dto.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```ts
 // src/search/search.service.ts
 import { Injectable } from '@nestjs/common';
@@ -263,7 +463,7 @@ export class SearchService {
   }
 }
 ```
-
+::::
 ### Line-by-Line Engineering Walkthrough
 
 1. **`parsed.tsq <> ''::tsquery`:** What happens if a user searches exclusively for English stop-words like `?q=the%20and%20of`? `websearch_to_tsquery('english', 'the and of')` returns an empty `tsquery` (`''`). Guarding against `''::tsquery` guarantees an immediate zero-row response without scanning any rows.
@@ -406,6 +606,239 @@ Look for two healthy signals in the plan:
 
 Create `test/search.e2e.test.ts` to verify ranking, phrase queries, negation, status filtering, DTO validation, and strict cross-tenant isolation end to end:
 
+**Build `test/search.e2e.test.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · test/search.e2e.test.ts.** Add this immediately after the preceding part in `test/search.e2e.test.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0409
+// test/search.e2e.test.ts
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { INestApplication } from '@nestjs/common';
+import { createTestApp, seedWorkspaceUser } from './helpers/test-app.js';
+import { DatabaseService } from '../src/database/database.service.js';
+
+describe('Workspace Full-Text Search (Milestone 7 Part 1)', () => {
+  let app: INestApplication;
+  let db: DatabaseService;
+  let acmeToken: string;
+  let otherToken: string;
+
+  beforeAll(async () => {
+    const ctx = await createTestApp();
+    app = ctx.app;
+    db = ctx.db;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(async () => {
+    await db.query('TRUNCATE documents, sessions, memberships, users, workspaces RESTART IDENTITY CASCADE');
+
+```
+
+**Check this part.** import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'; import request from 'supertest'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-postgres-search-0409-practice-1" type="testing-challenge" title="Verify the failure boundary in search.e2e.test.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `test/search.e2e.test.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · acmeToken = await seedWorkspaceUser(db, {.** Add this immediately after the preceding part in `test/search.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0409
+    acmeToken = await seedWorkspaceUser(db, {
+      workspaceId: 'ws_acme',
+      email: `alice@acme.test`,
+      role: 'reader',
+    });
+    otherToken = await seedWorkspaceUser(db, {
+      workspaceId: 'ws_other',
+      email: `bob@other.test`,
+      role: 'reader',
+    });
+
+    // Seed documents across statuses and workspaces
+    await db.query(
+      `INSERT INTO documents (id, workspace_id, title, mime_type, status, extracted_text, page_count)
+       VALUES
+         ($1, 'ws_acme', 'Lantern Signal Protocol', 'application/pdf', 'INDEXED',
+          'Standard harbor beacon instructions for storm operations.', 4),
+         ($2, 'ws_acme', 'Quarterly Harbor Logistics', 'text/plain', 'INDEXED',
+          'During power outages engineers fall back to a backup lantern signal on Pier 4.', 1),
+         ($3, 'ws_acme', 'Draft Lantern Memo', 'text/plain', 'INDEXED',
+          'Internal draft note mentioning lantern testing in the courtyard.', 1),
+         ($4, 'ws_acme', 'Unindexed Lantern Upload', 'text/plain', 'QUEUED',
+          'This document mentions lantern signal but has not finished indexing yet.', 1),
+         ($5, 'ws_other', 'Confidential Lantern Keys', 'application/pdf', 'INDEXED',
+          'Top secret lantern signal codes belonging exclusively to ws_other.', 2)`,
+      [
+        '00000000-0000-4000-8000-000000000001',
+        '00000000-0000-4000-8000-000000000002',
+        '00000000-0000-4000-8000-000000000003',
+        '00000000-0000-4000-8000-000000000004',
+        '00000000-0000-4000-8000-000000000005',
+```
+
+**Check this part.** acmeToken = await seedWorkspaceUser(db, { email: `alice@acme.test`, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · it('ranks title matches (weight A) ahead of body-only matches (weight B) and excludes non-INDEXED docs', async () => {.** Add this immediately after the preceding part in `test/search.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0409
+      ],
+    );
+  });
+
+  it('ranks title matches (weight A) ahead of body-only matches (weight B) and excludes non-INDEXED docs', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_acme/search')
+      .query({ q: 'lantern signal' })
+      .set('Authorization', `Bearer ${acmeToken}`)
+      .expect(200);
+
+    expect(res.body.total).toBe(2);
+    expect(res.body.items.map((d: { title: string }) => d.title)).toEqual([
+      'Lantern Signal Protocol',
+      'Quarterly Harbor Logistics',
+    ]);
+    expect(res.body.items[0].rank).toBeGreaterThan(res.body.items[1].rank);
+    expect(res.body.items[1].snippet).toContain('<mark>lantern</mark>');
+  });
+
+  it('supports quoted exact phrases and negation via websearch_to_tsquery', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_acme/search')
+      .query({ q: 'lantern -draft' })
+      .set('Authorization', `Bearer ${acmeToken}`)
+      .expect(200);
+
+```
+
+**Check this part.** it('ranks title matches (weight A) ahead of body-only matches (weight B) and excludes non-INDEXED docs', async () => { const res = await request(app.getHttpServer()) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · const titles = res.body.items.map((d: { title: string }) => d.title);.** Add this immediately after the preceding part in `test/search.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0409
+    const titles = res.body.items.map((d: { title: string }) => d.title);
+    expect(titles).toContain('Lantern Signal Protocol');
+    expect(titles).toContain('Quarterly Harbor Logistics');
+    expect(titles).not.toContain('Draft Lantern Memo');
+  });
+
+  it('enforces strict cross-tenant search isolation', async () => {
+    // 1. Alice (ws_acme) searching ws_acme never sees ws_other's matching document
+    const acmeRes = await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_acme/search')
+      .query({ q: 'confidential lantern' })
+      .set('Authorization', `Bearer ${acmeToken}`)
+      .expect(200);
+    expect(acmeRes.body.items).toEqual([]);
+
+    // 2. Alice attempting to hit ws_other's search endpoint is blocked with 403
+    await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_other/search')
+      .query({ q: 'lantern' })
+      .set('Authorization', `Bearer ${acmeToken}`)
+      .expect(403);
+
+```
+
+**Check this part.** const titles = res.body.items.map((d: { title: string }) => d.title); expect(titles).toContain('Lantern Signal Protocol'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-postgres-search-0409-practice-2" type="testing-challenge" title="Verify the failure boundary in search.e2e.test.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `test/search.e2e.test.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · 3. Bob (ws_other) sees only ws_other's document.** Add this immediately after the preceding part in `test/search.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0409
+    // 3. Bob (ws_other) sees only ws_other's document
+    const otherRes = await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_other/search')
+      .query({ q: 'lantern' })
+      .set('Authorization', `Bearer ${otherToken}`)
+      .expect(200);
+    expect(otherRes.body.total).toBe(1);
+    expect(otherRes.body.items[0].title).toBe('Confidential Lantern Keys');
+  });
+
+  it('handles stop-word-only queries gracefully and rejects invalid query params', async () => {
+    const stopRes = await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_acme/search')
+      .query({ q: 'the and of' })
+      .set('Authorization', `Bearer ${acmeToken}`)
+      .expect(200);
+    expect(stopRes.body.items).toEqual([]);
+    expect(stopRes.body.total).toBe(0);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_acme/search')
+      .query({ q: '   ' })
+      .set('Authorization', `Bearer ${acmeToken}`)
+      .expect(400);
+
+```
+
+**Check this part.** 3. Bob (ws_other) sees only ws_other's document const otherRes = await request(app.getHttpServer()) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · await request(app.getHttpServer()).** Add this immediately after the preceding part in `test/search.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-postgres-search-0409
+    await request(app.getHttpServer())
+      .get('/api/v1/workspaces/ws_acme/search')
+      .query({ q: 'a'.repeat(201) })
+      .set('Authorization', `Bearer ${acmeToken}`)
+      .expect(400);
+  });
+});
+```
+
+**Check this part.** await request(app.getHttpServer()) .get('/api/v1/workspaces/ws_acme/search') Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-postgres-search-0409" file="test/search.e2e.test.ts" title="Complete search.e2e.test.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```ts
 // test/search.e2e.test.ts
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -435,12 +868,12 @@ describe('Workspace Full-Text Search (Milestone 7 Part 1)', () => {
 
     acmeToken = await seedWorkspaceUser(db, {
       workspaceId: 'ws_acme',
-      email: 'alice@acme.test',
+      email: `alice@acme.test`,
       role: 'reader',
     });
     otherToken = await seedWorkspaceUser(db, {
       workspaceId: 'ws_other',
-      email: 'bob@other.test',
+      email: `bob@other.test`,
       role: 'reader',
     });
 
@@ -546,7 +979,7 @@ describe('Workspace Full-Text Search (Milestone 7 Part 1)', () => {
   });
 });
 ```
-
+::::
 Run the test suite:
 
 ```bash

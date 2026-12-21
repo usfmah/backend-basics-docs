@@ -132,6 +132,299 @@ Let's run a completely self-contained Node.js 24 experiment using **zero externa
 
 Create `pdf-worker-isolation.mjs`:
 
+**Build `pdf-worker-isolation.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 7 · pdf-worker-isolation.mjs.** Add this immediately after the preceding part in `pdf-worker-isolation.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-pdf-text-extraction-ingestion-0135
+// pdf-worker-isolation.mjs
+// Dependencies: Node.js 24 built-ins only
+// Run: node pdf-worker-isolation.mjs
+
+import { deflateSync, inflateSync } from 'node:zlib';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { performance } from 'node:perf_hooks';
+
+// --- 1. Build a genuine minimal multi-page PDF with FlateDecode compressed streams ---
+function escapePdfLiteral(str) {
+  return str.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+function buildMinimalCompressedPdf(pages) {
+  const objects = [];
+  const pageObjNums = [];
+
+  // Object 1: Catalog, Object 2: Pages root, Object 3: Helvetica Font
+  objects.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objects.push(''); // placeholder for /Pages
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+
+  for (const text of pages) {
+    const pageNum = objects.length + 1;
+    const streamNum = objects.length + 2;
+    pageObjNums.push(pageNum);
+
+    const contentOps = `BT /F1 12 Tf 72 720 Td (${escapePdfLiteral(text)}) Tj ET\n`;
+    const compressed = deflateSync(Buffer.from(contentOps, 'latin1'));
+
+```
+
+**Check this part.** Dependencies: Node.js 24 built-ins only Run: node pdf-worker-isolation.mjs Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-pdf-text-extraction-ingestion-0135-practice-1" type="testing-challenge" title="Verify the failure boundary in pdf-worker-isolation.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `pdf-worker-isolation.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 7 · objects.push(.** Add this immediately after the preceding part in `pdf-worker-isolation.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-pdf-text-extraction-ingestion-0135
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamNum} 0 R >>`,
+    );
+    objects.push(
+      Buffer.concat([
+        Buffer.from(`<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'),
+        compressed,
+        Buffer.from('\nendstream', 'latin1'),
+      ]),
+    );
+  }
+
+  objects[1] = `<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pages.length} >>`;
+
+  const chunks = [Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1')];
+  const offsets = [0];
+  let bytePos = chunks[0].length;
+
+  for (let i = 0; i < objects.length; i += 1) {
+    offsets.push(bytePos);
+    const header = Buffer.from(`${i + 1} 0 obj\n`, 'latin1');
+    const body = Buffer.isBuffer(objects[i]) ? objects[i] : Buffer.from(objects[i], 'latin1');
+    const footer = Buffer.from('\nendobj\n', 'latin1');
+    chunks.push(header, body, footer);
+    bytePos += header.length + body.length + footer.length;
+  }
+
+```
+
+**Check this part.** `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamNum} 0 R >>`, Buffer.from(`<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'), Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 7 · const xrefOffset = bytePos;.** Add this immediately after the preceding part in `pdf-worker-isolation.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-pdf-text-extraction-ingestion-0135
+  const xrefOffset = bytePos;
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i += 1) {
+    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  chunks.push(Buffer.from(xref + trailer, 'latin1'));
+
+  return Buffer.concat(chunks);
+}
+
+// --- 2. Educational parser for FlateDecode PDF streams + simulated heavy CPU work ---
+function parseCompressedPdfBuffer(pdfBuffer, simulatedCpuMs = 250) {
+  if (!pdfBuffer.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
+    throw new Error('PDF_CORRUPTED: missing %PDF- header');
+  }
+
+  // Simulate dense glyph/font decoding CPU load (e.g., 300-page financial report)
+  const spinUntil = performance.now() + simulatedCpuMs;
+  while (performance.now() < spinUntil) {
+    // Busy CPU computation
+  }
+
+  const latin1 = pdfBuffer.toString('latin1');
+  const countMatch = latin1.match(/\/Type\s*\/Pages[\s\S]*?\/Count\s+(\d+)/);
+  const pageCount = countMatch ? Number(countMatch[1]) : 0;
+
+```
+
+**Check this part.** const xrefOffset = bytePos; let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 7 · Locate each FlateDecode stream and inflate it safely.** Add this immediately after the preceding part in `pdf-worker-isolation.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-pdf-text-extraction-ingestion-0135
+  // Locate each FlateDecode stream and inflate it safely
+  const extractedSegments = [];
+  let cursor = 0;
+  while (true) {
+    const streamStart = pdfBuffer.indexOf(Buffer.from('stream\n', 'latin1'), cursor);
+    if (streamStart === -1) break;
+    const dataStart = streamStart + 7;
+    const streamEnd = pdfBuffer.indexOf(Buffer.from('\nendstream', 'latin1'), dataStart);
+    if (streamEnd === -1) break;
+
+    const rawStream = pdfBuffer.subarray(dataStart, streamEnd);
+    const inflated = inflateSync(rawStream, { maxOutputLength: 2 * 1024 * 1024 }).toString('utf8');
+
+    // Extract PDF literal text operators: (...) Tj
+    for (const match of inflated.matchAll(/\(([^()]*)\)\s*Tj/g)) {
+      extractedSegments.push(match[1].replace(/\\([()\\])/g, '$1'));
+    }
+    cursor = streamEnd + 10;
+  }
+
+  // Normalize text and strip PostgreSQL-forbidden null bytes
+  const normalizedText = extractedSegments
+    .join('\n')
+    .replace(/\u0000/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+
+  return { pageCount, text: normalizedText };
+}
+
+```
+
+**Check this part.** Locate each FlateDecode stream and inflate it safely const extractedSegments = []; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-pdf-text-extraction-ingestion-0135-practice-2" type="testing-challenge" title="Verify the failure boundary in pdf-worker-isolation.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `pdf-worker-isolation.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 7 · - Worker thread entrypoint ---.** Add this immediately after the preceding part in `pdf-worker-isolation.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-pdf-text-extraction-ingestion-0135
+// --- Worker thread entrypoint ---
+if (!isMainThread) {
+  const buf = Buffer.from(workerData.pdfBytes);
+  const result = parseCompressedPdfBuffer(buf, workerData.simulatedCpuMs);
+  parentPort.postMessage(result);
+  process.exit(0);
+}
+
+// --- Main thread benchmark ---
+async function measureEventLoopLag(fn) {
+  let maxLagMs = 0;
+  let lastTick = performance.now();
+  const interval = setInterval(() => {
+    const now = performance.now();
+    const lag = now - lastTick - 10;
+    if (lag > maxLagMs) maxLagMs = lag;
+    lastTick = now;
+  }, 10);
+
+  const start = performance.now();
+  const result = await fn();
+  const durationMs = performance.now() - start;
+  clearInterval(interval);
+  return { result, durationMs: Math.round(durationMs), maxEventLoopLagMs: Math.round(Math.max(0, maxLagMs)) };
+}
+
+```
+
+**Check this part.** - Worker thread entrypoint --- const buf = Buffer.from(workerData.pdfBytes); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 7 · function parseInWorkerThread(pdfBuffer, simulatedCpuMs, timeoutMs = 5000) {.** Add this immediately after the preceding part in `pdf-worker-isolation.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-pdf-text-extraction-ingestion-0135
+function parseInWorkerThread(pdfBuffer, simulatedCpuMs, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL(import.meta.url), {
+      workerData: { pdfBytes: pdfBuffer, simulatedCpuMs },
+      resourceLimits: { maxOldGenerationSizeMb: 128 },
+    });
+
+    const timer = setTimeout(async () => {
+      await worker.terminate();
+      reject(new Error('PDF_EXTRACTION_TIMEOUT'));
+    }, timeoutMs);
+
+    worker.once('message', (msg) => {
+      clearTimeout(timer);
+      resolve(msg);
+    });
+    worker.once('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+const samplePdf = buildMinimalCompressedPdf([
+  'DocuFlow Architecture Spec - Page 1: Reliable Queues and Leases',
+  'Page 2: Full-Text Indexing and Isolated PDF Extraction\u0000',
+]);
+
+console.log(`Generated real compressed PDF fixture: ${samplePdf.length} bytes (header: ${samplePdf.subarray(0, 8).toString('ascii')})\n`);
+
+```
+
+**Check this part.** function parseInWorkerThread(pdfBuffer, simulatedCpuMs, timeoutMs = 5000) { return new Promise((resolve, reject) => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 7 · const mainThreadRun = await measureEventLoopLag(async () => parseCompressedPdfBuffer(samplePdf, 250));.** Add this immediately after the preceding part in `pdf-worker-isolation.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-pdf-text-extraction-ingestion-0135
+const mainThreadRun = await measureEventLoopLag(async () => parseCompressedPdfBuffer(samplePdf, 250));
+const workerThreadRun = await measureEventLoopLag(async () => parseInWorkerThread(samplePdf, 250));
+
+console.table([
+  {
+    executionMode: 'Main Thread (Blocks Event Loop)',
+    durationMs: mainThreadRun.durationMs,
+    maxEventLoopLagMs: mainThreadRun.maxEventLoopLagMs,
+    pageCount: mainThreadRun.result.pageCount,
+  },
+  {
+    executionMode: 'node:worker_threads (Isolated)',
+    durationMs: workerThreadRun.durationMs,
+    maxEventLoopLagMs: workerThreadRun.maxEventLoopLagMs,
+    pageCount: workerThreadRun.result.pageCount,
+  },
+]);
+
+console.log('\nExtracted normalized text (null bytes stripped):');
+console.log(workerThreadRun.result.text);
+```
+
+**Check this part.** const mainThreadRun = await measureEventLoopLag(async () => parseCompressedPdfBuffer(samplePdf, 250)); const workerThreadRun = await measureEventLoopLag(async () => parseInWorkerThread(samplePdf, 250)); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-pdf-text-extraction-ingestion-0135" file="pdf-worker-isolation.mjs" title="Complete pdf-worker-isolation.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // pdf-worker-isolation.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -325,7 +618,7 @@ console.table([
 console.log('\nExtracted normalized text (null bytes stripped):');
 console.log(workerThreadRun.result.text);
 ```
-
+::::
 Run it:
 
 ```bash

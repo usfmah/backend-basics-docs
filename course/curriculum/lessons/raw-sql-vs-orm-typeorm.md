@@ -65,6 +65,83 @@ TypeORM supports two classic Fowler enterprise patterns:
 
 TypeORM uses TypeScript decorators (and `reflect-metadata`, just like NestJS!) to map classes to database tables:
 
+**Assembly guide for `labs/typeorm/entities.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Define the parent table in a separate TypeORM experiment using decorator-enabled TypeScript.**
+
+```ts part=build-raw-sql-vs-orm-typeorm-labs-typeorm-entities-ts
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+
+@Entity({ name: 'workspaces' })
+export class WorkspaceEntity {
+  @PrimaryColumn({ type: 'text' })
+  id!: string;
+
+  @Column({ type: 'text' })
+  name!: string;
+
+  @Column({ name: 'quota_bytes', type: 'bigint', default: 104857600 })
+  quotaBytes!: string; // Note: PostgreSQL bigint maps to string in pg/TypeORM to avoid JS 2^53 precision loss!
+
+  @Column({ name: 'used_bytes', type: 'bigint', default: 0 })
+  usedBytes!: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+
+  @OneToMany(() => DocumentEntity, (doc) => doc.workspace)
+  documents?: DocumentEntity[];
+}
+```
+
+Compare the mapped column names against the schema. An inverse collection describes navigation. Check which side actually owns the foreign key before writing queries.
+
+**2 · Map document identity and its owning relationship.**
+
+```ts part=build-raw-sql-vs-orm-typeorm-labs-typeorm-entities-ts
+@Entity({ name: 'documents' })
+@Index('idx_documents_workspace_feed', ['workspaceId', 'updatedAt', 'id'])
+export class DocumentEntity {
+  @PrimaryColumn({ type: 'text' })
+  id!: string;
+
+  @Column({ name: 'workspace_id', type: 'text' })
+  workspaceId!: string;
+
+  @ManyToOne(() => WorkspaceEntity, (ws) => ws.documents, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'workspace_id' })
+  workspace?: WorkspaceEntity;
+
+  @Column({ type: 'text' })
+  title!: string;
+
+  @Column({ name: 'mime_type', type: 'text', default: 'text/plain' })
+  mimeType!: string;
+
+  @Column({ type: 'text', default: 'PENDING_UPLOAD' })
+  status!: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt!: Date;
+}
+```
+
+The join column connects a document to its workspace. Inspect the generated join condition for duplicate foreign keys. Keep synchronization disabled on real data. These mapping declarations need the DataSource below to query anything.
+
+::::complete-implementation{id="build-raw-sql-vs-orm-typeorm-labs-typeorm-entities-ts" file="labs/typeorm/entities.ts" title="entities.ts" assembled="true"}
 ```ts
 import {
   Column,
@@ -98,7 +175,6 @@ export class WorkspaceEntity {
   @OneToMany(() => DocumentEntity, (doc) => doc.workspace)
   documents?: DocumentEntity[];
 }
-
 @Entity({ name: 'documents' })
 @Index('idx_documents_workspace_feed', ['workspaceId', 'updatedAt', 'id'])
 export class DocumentEntity {
@@ -128,6 +204,7 @@ export class DocumentEntity {
   updatedAt!: Date;
 }
 ```
+::::
 
 Look closely at three real-world details in that snippet:
 1. **`bigint` -> `string`:** JavaScript `number` loses integer precision above `Number.MAX_SAFE_INTEGER` ($2^{53} - 1$), so `node-postgres` (which TypeORM uses internally!) returns PostgreSQL `bigint` columns as strings.
@@ -224,6 +301,149 @@ Run this standalone Node.js benchmark simulating a realistic 2 ms network round-
 - **Dependencies:** Node.js 24 built-ins only (`node:perf_hooks`)
 - **Command:** `node n-plus-one-bench.mjs`
 
+**Assembly guide for `n-plus-one-bench.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Generate mock parent and child tables and charge one delay per query.**
+
+```js part=build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs
+import { performance } from 'node:perf_hooks';
+
+const NETWORK_RTT_MS = 2; // Typical VPC latency between App and PostgreSQL
+const WORKSPACE_COUNT = 60;
+const DOCS_PER_WORKSPACE = 5;
+
+// Seed mock database tables
+const workspaces = Array.from({ length: WORKSPACE_COUNT }, (_, i) => ({
+  id: `ws_${String(i + 1).padStart(3, '0')}`,
+  name: `Workspace ${i + 1}`,
+}));
+
+const documents = [];
+for (const ws of workspaces) {
+  for (let j = 1; j <= DOCS_PER_WORKSPACE; j += 1) {
+    documents.push({ id: `${ws.id}_doc_${j}`, workspaceId: ws.id, title: `Doc ${j}` });
+  }
+}
+
+let queryCounter = 0;
+
+async function simulatedPgQuery(fn) {
+  queryCounter += 1;
+  await new Promise((r) => setTimeout(r, NETWORK_RTT_MS));
+  return fn();
+}
+```
+
+The counter measures round trips. Changing the latency constant should affect elapsed time without changing the count. Keep the same fixture for both strategies.
+
+::::exercise{id="build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs-2" type="predict-output" title="Count round trips before optimizing"}
+
+Continue `n-plus-one-bench.mjs` at the current insertion point. Implement fetchWithNPlusOne() using simulatedPgQuery. Load workspaces once and fetch matching documents separately for each parent. Return rows, queries and elapsedMs.
+
+:::hint
+Reset queryCounter and record performance.now() at entry.
+:::
+
+:::hint
+Await each child query in the loop and attach its rows to the workspace. Count resulting parents.
+:::
+
+:::solution
+```js part=build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs
+// Anti-pattern: N+1 (1 query for workspaces + N queries for documents)
+async function fetchWithNPlusOne() {
+  queryCounter = 0;
+  const start = performance.now();
+
+  const wsRows = await simulatedPgQuery(() => workspaces.slice());
+  const result = [];
+  for (const ws of wsRows) {
+    const docs = await simulatedPgQuery(() =>
+      documents.filter((d) => d.workspaceId === ws.id),
+    );
+    result.push({ ...ws, documents: docs });
+  }
+
+  return {
+    rows: result.length,
+    queries: queryCounter,
+    elapsedMs: performance.now() - start,
+  };
+}
+```
+
+Expect one plus the workspace count. Parallel requests could reduce latency but would still occupy the same number of checkouts. Compare query counts even if your timer is noisy.
+:::
+::::
+
+**3 · Fetch children for all selected parent IDs in one operation.**
+
+```js part=build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs
+// Fix: Two-query batched fetch using WHERE workspace_id = ANY($1::text[])
+async function fetchBatched() {
+  queryCounter = 0;
+  const start = performance.now();
+
+  const wsRows = await simulatedPgQuery(() => workspaces.slice());
+  const wsIds = new Set(wsRows.map((w) => w.id));
+  const docRows = await simulatedPgQuery(() =>
+    documents.filter((d) => wsIds.has(d.workspaceId)),
+  );
+```
+
+A set models the SQL membership condition. Inspect that only children of selected workspaces survive. The result is still flat, so grouping is needed for the original shape.
+
+::::exercise{id="build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs-4" type="refactoring" title="Restore the nested shape without more queries"}
+
+Continue `n-plus-one-bench.mjs` at the current insertion point. Group docRows by workspaceId in a map. Attach documents to every entry in wsRows, including empty workspaces. Return the same measurements and close fetchBatched.
+
+:::hint
+Allocate a bucket on first encounter of each ID.
+:::
+
+:::hint
+Map over parents when building the result. Fall back to an empty array when the map misses.
+:::
+
+:::solution
+```js part=build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs
+  // Group in memory in O(N)
+  const docsByWs = new Map();
+  for (const doc of docRows) {
+    if (!docsByWs.has(doc.workspaceId)) docsByWs.set(doc.workspaceId, []);
+    docsByWs.get(doc.workspaceId).push(doc);
+  }
+  const result = wsRows.map((ws) => ({
+    ...ws,
+    documents: docsByWs.get(ws.id) ?? [],
+  }));
+
+  return {
+    rows: result.length,
+    queries: queryCounter,
+    elapsedMs: performance.now() - start,
+  };
+}
+```
+
+Verify two queries and equal parent counts. Add a workspace without children to expose accidental inner-join semantics. The map trades memory for fewer round trips.
+:::
+::::
+
+**5 · Measure both implementations in sequence.**
+
+```js part=build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs
+const nPlusOne = await fetchWithNPlusOne();
+const batched = await fetchBatched();
+
+console.log(`N+1 Pattern : ${nPlusOne.queries} SQL queries, ${nPlusOne.elapsedMs.toFixed(1)} ms (${nPlusOne.rows} workspaces)`);
+console.log(`Batched Fix : ${batched.queries} SQL queries, ${batched.elapsedMs.toFixed(1)} ms (${batched.rows} workspaces)`);
+console.log(`Speedup     : ${(nPlusOne.elapsedMs / batched.elapsedMs).toFixed(1)}x faster, ${(nPlusOne.queries / batched.queries).toFixed(1)}x fewer queries`);
+```
+
+The shared counter makes concurrent measurements unreliable. Compare the query counts first. The simulated network delay cannot predict the cost of a large real result.
+
+::::complete-implementation{id="build-raw-sql-vs-orm-typeorm-n-plus-one-bench-mjs" file="n-plus-one-bench.mjs" title="n-plus-one-bench.mjs" assembled="true"}
 ```js
 import { performance } from 'node:perf_hooks';
 
@@ -251,7 +471,6 @@ async function simulatedPgQuery(fn) {
   await new Promise((r) => setTimeout(r, NETWORK_RTT_MS));
   return fn();
 }
-
 // Anti-pattern: N+1 (1 query for workspaces + N queries for documents)
 async function fetchWithNPlusOne() {
   queryCounter = 0;
@@ -272,7 +491,6 @@ async function fetchWithNPlusOne() {
     elapsedMs: performance.now() - start,
   };
 }
-
 // Fix: Two-query batched fetch using WHERE workspace_id = ANY($1::text[])
 async function fetchBatched() {
   queryCounter = 0;
@@ -283,7 +501,6 @@ async function fetchBatched() {
   const docRows = await simulatedPgQuery(() =>
     documents.filter((d) => wsIds.has(d.workspaceId)),
   );
-
   // Group in memory in O(N)
   const docsByWs = new Map();
   for (const doc of docRows) {
@@ -301,7 +518,6 @@ async function fetchBatched() {
     elapsedMs: performance.now() - start,
   };
 }
-
 const nPlusOne = await fetchWithNPlusOne();
 const batched = await fetchBatched();
 
@@ -309,6 +525,7 @@ console.log(`N+1 Pattern : ${nPlusOne.queries} SQL queries, ${nPlusOne.elapsedMs
 console.log(`Batched Fix : ${batched.queries} SQL queries, ${batched.elapsedMs.toFixed(1)} ms (${batched.rows} workspaces)`);
 console.log(`Speedup     : ${(nPlusOne.elapsedMs / batched.elapsedMs).toFixed(1)}x faster, ${(nPlusOne.queries / batched.queries).toFixed(1)}x fewer queries`);
 ```
+::::
 
 ### Expected Output
 

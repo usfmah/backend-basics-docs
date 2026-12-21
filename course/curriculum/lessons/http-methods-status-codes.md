@@ -383,6 +383,13 @@ Add the `/documents/:id` route matcher with `GET`, `HEAD`, and `PUT`:
       return;
     }
 
+```
+
+The read path computes the same metadata for GET and HEAD but suppresses the latter’s body. Try both with a missing ID before tracing the successful branch.
+
+Still inside the open match block in `http-semantics-lab.mjs`, append this partial PUT branch. Keep the reads above it. Check existence before replacing the map entry so the response distinguishes creation from replacement.
+
+```js
     if (method === 'PUT') {
       let body;
       try {

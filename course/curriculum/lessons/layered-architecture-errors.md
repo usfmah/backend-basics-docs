@@ -210,6 +210,295 @@ Let us run a complete, zero-dependency Node.js 24 program that wires a 3-layer s
 
 Save this file as `layered-errors-lab.mjs` (dependencies: Node.js 24 built-ins only):
 
+**Assembly guide for `layered-errors-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Represent business failures as named errors carrying stable codes.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+// layered-errors-lab.mjs — Node.js 24 built-ins only
+import assert from 'node:assert/strict';
+
+// --- Domain Error Hierarchy (transport-agnostic) ---
+class DomainError extends Error {
+  constructor(code, message, metadata = {}) {
+    super(message);
+    this.name = new.target.name;
+    this.code = code;
+    this.metadata = metadata;
+  }
+}
+
+class DocumentNotFoundError extends DomainError {
+  constructor(workspaceId, documentId) {
+    super(
+      'DOCUMENT_NOT_FOUND',
+      `Document "${documentId}" was not found in workspace "${workspaceId}"`,
+    );
+  }
+}
+
+class DuplicateDocumentTitleError extends DomainError {
+  constructor(workspaceId, title) {
+    super(
+      'DUPLICATE_DOCUMENT_TITLE',
+      `A document titled "${title}" already exists in workspace "${workspaceId}"`,
+    );
+  }
+}
+```
+
+Callers should be able to branch without matching translated messages. Check that both subclasses satisfy instanceof DomainError and retain their distinct codes.
+
+**2 · Make the in-memory adapter enforce title uniqueness and generate record identity.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+// --- Repository Adapter 1: In-Memory Implementation ---
+class InMemoryDocumentsRepository {
+  constructor() {
+    this.byId = new Map();
+    this.seq = 1;
+  }
+
+  async create({ workspaceId, title, mimeType }) {
+    const normalized = title.toLowerCase();
+    for (const doc of this.byId.values()) {
+      if (doc.workspaceId === workspaceId && doc.title.toLowerCase() === normalized) {
+        throw new DuplicateDocumentTitleError(workspaceId, title);
+      }
+    }
+    const record = {
+      id: `doc_${this.seq++}`,
+      workspaceId,
+      title,
+      mimeType,
+      status: 'PENDING_UPLOAD',
+      updatedAt: new Date().toISOString(),
+    };
+    this.byId.set(record.id, record);
+    return record;
+  }
+```
+
+Keep duplicate detection in the same operation as insertion. Trace two titles differing only by case. A real concurrent database needs a unique constraint to close the race.
+
+::::exercise{id="build-layered-architecture-errors-layered-errors-lab-mjs-3" type="your-turn" title="Keep lookups inside the workspace"}
+
+Continue `layered-errors-lab.mjs` at the current insertion point. Add async findById(workspaceId, documentId) using this.byId. Return null for both an unknown ID and an existing record in another tenant. Close the class.
+
+:::hint
+The map key contains no workspace information.
+:::
+
+:::hint
+Check existence before accessing record.workspaceId. Return the record only on equality.
+:::
+
+:::solution
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+  async findById(workspaceId, documentId) {
+    const record = this.byId.get(documentId);
+    if (!record || record.workspaceId !== workspaceId) {
+      return null;
+    }
+    return record;
+  }
+}
+```
+
+Try a known ID under the wrong workspace. A null result lets the service produce the same outward failure as a missing ID. This implementation still shares mutable references, which the practical repository will address.
+:::
+::::
+
+**4 · Swap in a failing adapter without changing the service contract.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+// --- Repository Adapter 2: Simulated Crashing DB Adapter ---
+class CrashingDocumentsRepository {
+  async create() {
+    throw new Error('ECONNREFUSED 127.0.0.1:56432 password=localonly');
+  }
+  async findById() {
+    throw new Error('relation "documents" does not exist');
+  }
+}
+```
+
+An asynchronous throw rejects the returned promise. Use this controlled failure to exercise the unknown-error branch without depending on a real database outage.
+
+**5 · Express use cases in terms of repository outcomes.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+// --- Service Layer (Zero HTTP imports, depends only on repository contract) ---
+class DocumentsService {
+  constructor(repository) {
+    this.repository = repository;
+  }
+
+  async createDocument(workspaceId, dto) {
+    return this.repository.create({
+      workspaceId,
+      title: dto.title.trim(),
+      mimeType: dto.mimeType,
+    });
+  }
+
+  async getDocument(workspaceId, documentId) {
+    const doc = await this.repository.findById(workspaceId, documentId);
+    if (!doc) {
+      throw new DocumentNotFoundError(workspaceId, documentId);
+    }
+    return doc;
+  }
+}
+```
+
+The service can distinguish expected absence from an operational exception. Check that only absence becomes a document-not-found error. A blanket catch would hide outages as missing documents.
+
+**6 · Translate known domain codes into HTTP problems.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+// --- Centralized RFC 9457 Problem Details Exception Filter ---
+const DOMAIN_STATUS_MAP = new Map([
+  ['DOCUMENT_NOT_FOUND', { status: 404, title: 'Not Found', slug: 'document-not-found' }],
+  ['DUPLICATE_DOCUMENT_TITLE', { status: 409, title: 'Conflict', slug: 'duplicate-document-title' }],
+]);
+
+function mapErrorToProblemDetails(err, instancePath, serverLogs) {
+  if (err instanceof DomainError && DOMAIN_STATUS_MAP.has(err.code)) {
+    const spec = DOMAIN_STATUS_MAP.get(err.code);
+    return {
+      status: spec.status,
+      contentType: 'application/problem+json',
+      body: {
+        type: `https://docuflow.local/problems/${spec.slug}`,
+        title: spec.title,
+        status: spec.status,
+        detail: err.message,
+        instance: instancePath,
+        code: err.code,
+      },
+    };
+  }
+```
+
+Mapping at this boundary allows the same service to support another transport. Trace the duplicate case to 409 and inspect the public fields for unintended metadata.
+
+**7 · Keep unexpected diagnostics on the server.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+  // Unexpected failure: log full details internally, return sanitized 500 externally
+  serverLogs.push({ level: 'error', path: instancePath, internalError: err?.message ?? String(err) });
+  return {
+    status: 500,
+    contentType: 'application/problem+json',
+    body: {
+      type: 'https://docuflow.local/problems/internal-error',
+      title: 'Internal Server Error',
+      status: 500,
+      detail: 'An unexpected internal error occurred',
+      instance: instancePath,
+      code: 'INTERNAL_ERROR',
+    },
+  };
+}
+```
+
+A generic 500 conceals implementation details. Compare the internal log entry with the response in the final scenario and ensure sensitive details do not cross the boundary.
+
+::::exercise{id="build-layered-architecture-errors-layered-errors-lab-mjs-8" type="find-the-bug" title="Catch a rejected handler promise"}
+
+Continue `layered-errors-lab.mjs` at the current insertion point. Implement async dispatch(instancePath, handler, serverLogs). Return the handler result or map a failure using mapErrorToProblemDetails(error, instancePath, serverLogs). Ensure asynchronous failures reach catch.
+
+:::hint
+Try returning handler() directly and observe the rejected-promise case.
+:::
+
+:::hint
+Await the handler inside the try so rejection throws in the current frame.
+:::
+
+:::solution
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+// --- Thin Controller Harness ---
+async function dispatch(instancePath, handler, serverLogs) {
+  try {
+    return await handler();
+  } catch (err) {
+    return mapErrorToProblemDetails(err, instancePath, serverLogs);
+  }
+}
+```
+
+Run the crashing adapter case. It must produce a mapped 500 and an internal log. Removing await lets the rejection escape after dispatch leaves its try scope.
+:::
+::::
+
+**9 · Establish a successful fixture and deliberately violate its title constraint.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+const serverLogs = [];
+const memService = new DocumentsService(new InMemoryDocumentsRepository());
+
+// 1. Happy path creation
+const res1 = await dispatch(
+  '/api/v1/workspaces/ws_alpha/documents',
+  async () => {
+    const created = await memService.createDocument('ws_alpha', {
+      title: '  Runbook  ',
+      mimeType: 'text/plain',
+    });
+    return { status: 201, headers: { Location: `/api/v1/workspaces/ws_alpha/documents/${created.id}` }, body: created };
+  },
+  serverLogs,
+);
+assert.equal(res1.status, 201);
+assert.equal(res1.body.title, 'Runbook');
+console.log('1. Created:', res1.status, res1.headers.Location, res1.body.id);
+
+// 2. Duplicate title -> 409 Problem Details
+const res2 = await dispatch(
+  '/api/v1/workspaces/ws_alpha/documents',
+  () => memService.createDocument('ws_alpha', { title: 'runbook', mimeType: 'text/plain' }),
+  serverLogs,
+);
+assert.equal(res2.status, 409);
+assert.equal(res2.contentType, 'application/problem+json');
+assert.equal(res2.body.code, 'DUPLICATE_DOCUMENT_TITLE');
+console.log('2. Conflict:', res2.body);
+```
+
+Reusing the repository preserves the first record. Verify creation succeeds before treating the second response as evidence of a conflict.
+
+**10 · Compare an inaccessible document with an unavailable repository.**
+
+```js part=build-layered-architecture-errors-layered-errors-lab-mjs
+// 3. Cross-workspace lookup -> 404 Problem Details
+const res3 = await dispatch(
+  '/api/v1/workspaces/ws_beta/documents/doc_1',
+  () => memService.getDocument('ws_beta', 'doc_1'),
+  serverLogs,
+);
+assert.equal(res3.status, 404);
+assert.equal(res3.body.code, 'DOCUMENT_NOT_FOUND');
+console.log('3. Cross-tenant 404:', res3.body);
+
+// 4. Swap repository adapter to CrashingDocumentsRepository -> sanitized 500
+const crashingService = new DocumentsService(new CrashingDocumentsRepository());
+const res4 = await dispatch(
+  '/api/v1/workspaces/ws_alpha/documents',
+  () => crashingService.createDocument('ws_alpha', { title: 'Spec', mimeType: 'application/pdf' }),
+  serverLogs,
+);
+assert.equal(res4.status, 500);
+assert.equal(JSON.stringify(res4.body).includes('localonly'), false);
+assert.equal(serverLogs.length, 1);
+console.log('4. Sanitized 500 response:', res4.body);
+console.log('   Internal operator log:', serverLogs[0]);
+```
+
+Hold the controller boundary fixed and change the tenant or adapter. Confirm the former gets a 404 and the latter a sanitized 500. Only the latter should require investigation as an infrastructure failure.
+
+::::complete-implementation{id="build-layered-architecture-errors-layered-errors-lab-mjs" file="layered-errors-lab.mjs" title="layered-errors-lab.mjs" assembled="true"}
 ```js
 // layered-errors-lab.mjs — Node.js 24 built-ins only
 import assert from 'node:assert/strict';
@@ -241,7 +530,6 @@ class DuplicateDocumentTitleError extends DomainError {
     );
   }
 }
-
 // --- Repository Adapter 1: In-Memory Implementation ---
 class InMemoryDocumentsRepository {
   constructor() {
@@ -267,7 +555,6 @@ class InMemoryDocumentsRepository {
     this.byId.set(record.id, record);
     return record;
   }
-
   async findById(workspaceId, documentId) {
     const record = this.byId.get(documentId);
     if (!record || record.workspaceId !== workspaceId) {
@@ -276,7 +563,6 @@ class InMemoryDocumentsRepository {
     return record;
   }
 }
-
 // --- Repository Adapter 2: Simulated Crashing DB Adapter ---
 class CrashingDocumentsRepository {
   async create() {
@@ -286,7 +572,6 @@ class CrashingDocumentsRepository {
     throw new Error('relation "documents" does not exist');
   }
 }
-
 // --- Service Layer (Zero HTTP imports, depends only on repository contract) ---
 class DocumentsService {
   constructor(repository) {
@@ -309,7 +594,6 @@ class DocumentsService {
     return doc;
   }
 }
-
 // --- Centralized RFC 9457 Problem Details Exception Filter ---
 const DOMAIN_STATUS_MAP = new Map([
   ['DOCUMENT_NOT_FOUND', { status: 404, title: 'Not Found', slug: 'document-not-found' }],
@@ -332,7 +616,6 @@ function mapErrorToProblemDetails(err, instancePath, serverLogs) {
       },
     };
   }
-
   // Unexpected failure: log full details internally, return sanitized 500 externally
   serverLogs.push({ level: 'error', path: instancePath, internalError: err?.message ?? String(err) });
   return {
@@ -348,7 +631,6 @@ function mapErrorToProblemDetails(err, instancePath, serverLogs) {
     },
   };
 }
-
 // --- Thin Controller Harness ---
 async function dispatch(instancePath, handler, serverLogs) {
   try {
@@ -357,7 +639,6 @@ async function dispatch(instancePath, handler, serverLogs) {
     return mapErrorToProblemDetails(err, instancePath, serverLogs);
   }
 }
-
 const serverLogs = [];
 const memService = new DocumentsService(new InMemoryDocumentsRepository());
 
@@ -387,7 +668,6 @@ assert.equal(res2.status, 409);
 assert.equal(res2.contentType, 'application/problem+json');
 assert.equal(res2.body.code, 'DUPLICATE_DOCUMENT_TITLE');
 console.log('2. Conflict:', res2.body);
-
 // 3. Cross-workspace lookup -> 404 Problem Details
 const res3 = await dispatch(
   '/api/v1/workspaces/ws_beta/documents/doc_1',
@@ -411,6 +691,7 @@ assert.equal(serverLogs.length, 1);
 console.log('4. Sanitized 500 response:', res4.body);
 console.log('   Internal operator log:', serverLogs[0]);
 ```
+::::
 
 Run the experiment:
 

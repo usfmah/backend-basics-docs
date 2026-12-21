@@ -167,6 +167,261 @@ Let's build and run a pure Node.js 24 experiment (`stream-pipeline-lab.mjs`) tha
 
 Save as `stream-pipeline-lab.mjs`:
 
+**Build `stream-pipeline-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · stream-pipeline-lab.mjs.** Add this immediately after the preceding part in `stream-pipeline-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-streams-backpressure-multipart-0170
+// stream-pipeline-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import { createHash } from 'node:crypto';
+import { Readable, Transform, Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
+
+/**
+ * Custom Transform stream that validates magic bytes, enforces a hard byte cap,
+ * and computes a streaming SHA-256 digest in O(1) memory.
+ */
+class PdfGuardAndHashStream extends Transform {
+  constructor(maxBytes) {
+    super({ highWaterMark: 64 * 1024 });
+    this.maxBytes = maxBytes;
+    this.totalBytes = 0;
+    this.headerBytes = Buffer.alloc(0);
+    this.headerChecked = false;
+    this.hash = createHash('sha256');
+  }
+
+  _transform(chunk, _encoding, callback) {
+    this.totalBytes += chunk.length;
+
+    // 1. Enforce strict byte cap BEFORE hashing or forwarding more bytes
+    if (this.totalBytes > this.maxBytes) {
+      callback(new Error(`PAYLOAD_TOO_LARGE: exceeded ${this.maxBytes} bytes`));
+      return;
+    }
+
+```
+
+**Check this part.** Dependencies: Node.js 24 built-ins only import { createHash } from 'node:crypto'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-streams-backpressure-multipart-0170-practice-1" type="testing-challenge" title="Verify the failure boundary in stream-pipeline-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `stream-pipeline-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · 2. Accumulate only the first 5 bytes across arbitrary chunk boundaries.** Add this immediately after the preceding part in `stream-pipeline-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-streams-backpressure-multipart-0170
+    // 2. Accumulate only the first 5 bytes across arbitrary chunk boundaries
+    if (!this.headerChecked) {
+      const needed = PDF_MAGIC.length - this.headerBytes.length;
+      this.headerBytes = Buffer.concat([
+        this.headerBytes,
+        chunk.subarray(0, needed),
+      ]);
+      if (this.headerBytes.length === PDF_MAGIC.length) {
+        if (!this.headerBytes.equals(PDF_MAGIC)) {
+          callback(new Error('INVALID_MAGIC_BYTES: expected %PDF- header'));
+          return;
+        }
+        this.headerChecked = true;
+      }
+    }
+
+    // 3. Update SHA-256 incrementally and forward the chunk downstream
+    this.hash.update(chunk);
+    callback(null, chunk);
+  }
+
+  _flush(callback) {
+    if (!this.headerChecked) {
+      callback(new Error('INVALID_MAGIC_BYTES: file shorter than 5 bytes'));
+      return;
+    }
+    this.digestHex = this.hash.digest('hex');
+    callback();
+  }
+}
+
+```
+
+**Check this part.** 2. Accumulate only the first 5 bytes across arbitrary chunk boundaries if (!this.headerChecked) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · * Generates a synthetic PDF byte stream of totalSize bytes in 64 KB chunks.** Add this immediately after the preceding part in `stream-pipeline-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-streams-backpressure-multipart-0170
+/**
+ * Generates a synthetic PDF byte stream of totalSize bytes in 64 KB chunks.
+ */
+function createSyntheticPdfSource(totalSize) {
+  const header = Buffer.from('%PDF-1.7\n', 'ascii');
+  const fillerChunk = Buffer.alloc(64 * 1024, 0x20); // 64 KB of spaces
+  let emitted = 0;
+  let chunksProduced = 0;
+
+  const stream = new Readable({
+    highWaterMark: 64 * 1024,
+    read() {
+      if (emitted >= totalSize) {
+        this.push(null);
+        return;
+      }
+      if (emitted === 0) {
+        const first = header.subarray(0, Math.min(header.length, totalSize));
+        emitted += first.length;
+        chunksProduced += 1;
+        this.push(first);
+        return;
+      }
+      const remaining = totalSize - emitted;
+      const next =
+        remaining >= fillerChunk.length
+          ? fillerChunk
+          : fillerChunk.subarray(0, remaining);
+      emitted += next.length;
+      chunksProduced += 1;
+      this.push(next);
+```
+
+**Check this part.** * Generates a synthetic PDF byte stream of totalSize bytes in 64 KB chunks. function createSyntheticPdfSource(totalSize) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · return { stream, getChunksProduced: () => chunksProduced };.** Add this immediately after the preceding part in `stream-pipeline-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-streams-backpressure-multipart-0170
+    },
+  });
+
+  return { stream, getChunksProduced: () => chunksProduced };
+}
+
+/**
+ * Slow Writable sink with a 16 KB highWaterMark to demonstrate backpressure.
+ */
+function createSlowSink() {
+  let receivedBytes = 0;
+  let drainCycles = 0;
+
+  const sink = new Writable({
+    highWaterMark: 16 * 1024,
+    write(chunk, _enc, callback) {
+      receivedBytes += chunk.length;
+      // Simulate brief async I/O latency every 2 MB so backpressure engages
+      if (receivedBytes % (2 * 1024 * 1024) < chunk.length) {
+        drainCycles += 1;
+        setImmediate(callback);
+      } else {
+        callback();
+      }
+    },
+  });
+
+```
+
+**Check this part.** return { stream, getChunksProduced: () => chunksProduced }; * Slow Writable sink with a 16 KB highWaterMark to demonstrate backpressure. Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-streams-backpressure-multipart-0170-practice-2" type="testing-challenge" title="Verify the failure boundary in stream-pipeline-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `stream-pipeline-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · stats: () => ({ receivedBytes, drainCycles }),.** Add this immediately after the preceding part in `stream-pipeline-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-streams-backpressure-multipart-0170
+  return {
+    sink,
+    stats: () => ({ receivedBytes, drainCycles }),
+  };
+}
+
+// Run 1: Stream 20 MB with a 25 MB limit
+console.log('--- Run 1: 20 MB Streaming PDF (Cap: 25 MB) ---');
+const beforeMb = (process.memoryUsage().heapUsed / (1024 * 1024)).toFixed(2);
+const source1 = createSyntheticPdfSource(20 * 1024 * 1024);
+const guard1 = new PdfGuardAndHashStream(25 * 1024 * 1024);
+const sink1 = createSlowSink();
+
+await pipeline(source1.stream, guard1, sink1.sink);
+const afterMb = (process.memoryUsage().heapUsed / (1024 * 1024)).toFixed(2);
+
+console.log({
+  totalBytes: guard1.totalBytes,
+  sha256: guard1.digestHex,
+  chunksProduced: source1.getChunksProduced(),
+  heapBeforeMb: beforeMb,
+  heapAfterMb: afterMb,
+  sinkStats: sink1.stats(),
+});
+
+// Run 2: Stream 20 MB with a 1 MB limit — must abort immediately without reading all 20 MB
+console.log('\n--- Run 2: 20 MB Stream Against 1 MB Cap (Early Abort) ---');
+const source2 = createSyntheticPdfSource(20 * 1024 * 1024);
+const guard2 = new PdfGuardAndHashStream(1 * 1024 * 1024);
+const sink2 = createSlowSink();
+
+```
+
+**Check this part.** stats: () => ({ receivedBytes, drainCycles }), Run 1: Stream 20 MB with a 25 MB limit Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · await pipeline(source2.stream, guard2, sink2.sink);.** Add this immediately after the preceding part in `stream-pipeline-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-streams-backpressure-multipart-0170
+try {
+  await pipeline(source2.stream, guard2, sink2.sink);
+} catch (err) {
+  console.log({
+    abortedWith: err.message,
+    chunksProducedBeforeAbort: source2.getChunksProduced(),
+    maxPossibleChunksFor20MB: Math.ceil((20 * 1024 * 1024) / (64 * 1024)) + 1,
+  });
+}
+```
+
+**Check this part.** await pipeline(source2.stream, guard2, sink2.sink); abortedWith: err.message, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-streams-backpressure-multipart-0170" file="stream-pipeline-lab.mjs" title="Complete stream-pipeline-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // stream-pipeline-lab.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -329,7 +584,7 @@ try {
   });
 }
 ```
-
+::::
 Run it:
 
 ```bash

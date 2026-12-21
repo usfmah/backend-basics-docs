@@ -155,6 +155,107 @@ curl -s http://127.0.0.1:59200/_cluster/health | head -c 200
 
 Create `labs/elasticsearch-sync/sql/schema.sql`:
 
+**Build `labs/elasticsearch-sync/package.json` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · labs/elasticsearch-sync/sql/schema.sql.** Add this immediately after the preceding part in `labs/elasticsearch-sync/package.json`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```sql part=guided-lab-elasticsearch-indexing-pipeline-0158
+-- labs/elasticsearch-sync/sql/schema.sql
+CREATE TABLE IF NOT EXISTS documents (
+  id uuid PRIMARY KEY,
+  workspace_id text NOT NULL,
+  title text NOT NULL,
+  mime_type text NOT NULL,
+  status text NOT NULL CHECK (status IN ('PENDING_UPLOAD', 'QUEUED', 'PROCESSING', 'INDEXED', 'FAILED')),
+  extracted_text text,
+  version bigint NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS search_sync_outbox (
+  id bigserial PRIMARY KEY,
+  document_id uuid NOT NULL,
+  workspace_id text NOT NULL,
+  action text NOT NULL CHECK (action IN ('UPSERT', 'DELETE')),
+  doc_version bigint NOT NULL,
+  attempts int NOT NULL DEFAULT 0,
+  available_at timestamptz NOT NULL DEFAULT now(),
+  processed_at timestamptz,
+  last_error text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_search_outbox_pending
+  ON search_sync_outbox (available_at, id)
+  WHERE processed_at IS NULL;
+
+```
+
+**Check this part.** labs/elasticsearch-sync/sql/schema.sql CREATE TABLE IF NOT EXISTS documents ( Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-elasticsearch-indexing-pipeline-0158-practice-1" type="testing-challenge" title="Verify the failure boundary in package.json"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/elasticsearch-sync/package.json`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · CREATE OR REPLACE FUNCTION enqueue_search_sync().** Add this immediately after the preceding part in `labs/elasticsearch-sync/package.json`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```sql part=guided-lab-elasticsearch-indexing-pipeline-0158
+CREATE OR REPLACE FUNCTION enqueue_search_sync()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    INSERT INTO search_sync_outbox (document_id, workspace_id, action, doc_version)
+    VALUES (OLD.id, OLD.workspace_id, 'DELETE', OLD.version + 1);
+    RETURN OLD;
+  END IF;
+
+  IF NEW.status = 'INDEXED' THEN
+    INSERT INTO search_sync_outbox (document_id, workspace_id, action, doc_version)
+    VALUES (NEW.id, NEW.workspace_id, 'UPSERT', NEW.version);
+  ELSIF TG_OP = 'UPDATE' AND OLD.status = 'INDEXED' AND NEW.status <> 'INDEXED' THEN
+    -- Document left INDEXED state (e.g. re-queued or failed): remove from search index!
+    INSERT INTO search_sync_outbox (document_id, workspace_id, action, doc_version)
+    VALUES (NEW.id, NEW.workspace_id, 'DELETE', NEW.version);
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_documents_search_sync ON documents;
+CREATE TRIGGER trg_documents_search_sync
+AFTER INSERT OR UPDATE OR DELETE ON documents
+FOR EACH ROW
+EXECUTE FUNCTION enqueue_search_sync();
+```
+
+**Check this part.** CREATE OR REPLACE FUNCTION enqueue_search_sync() INSERT INTO search_sync_outbox (document_id, workspace_id, action, doc_version) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-elasticsearch-indexing-pipeline-0158" file="labs/elasticsearch-sync/package.json" title="Complete package.json reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```sql
 -- labs/elasticsearch-sync/sql/schema.sql
 CREATE TABLE IF NOT EXISTS documents (
@@ -215,7 +316,7 @@ AFTER INSERT OR UPDATE OR DELETE ON documents
 FOR EACH ROW
 EXECUTE FUNCTION enqueue_search_sync();
 ```
-
+::::
 Notice how clean this trigger is:
 - Whenever a document becomes `INDEXED` (or is updated while `INDEXED`), an `UPSERT` event is written atomically inside the same PostgreSQL transaction.
 - Whenever an `INDEXED` document is deleted—or transitions out of `INDEXED`—a `DELETE` event is written atomically so stale or deleted records never linger as ghosts in Elasticsearch!
@@ -294,6 +395,261 @@ Why `dynamic: 'strict'`? If a future developer accidentally pushes a nested arbi
 ## Step 4: Implement the Idempotent Outbox Sync Worker
 
 Create `labs/elasticsearch-sync/src/sync-worker.ts`:
+
+**Build `labs/elasticsearch-sync/src/index-mapping.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · labs/elasticsearch-sync/src/sync-worker.ts.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/index-mapping.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0298
+// labs/elasticsearch-sync/src/sync-worker.ts
+import type { Client } from '@elastic/elasticsearch';
+import type { Pool } from 'pg';
+
+interface OutboxRow {
+  id: string;
+  document_id: string;
+  workspace_id: string;
+  action: 'UPSERT' | 'DELETE';
+  doc_version: string;
+}
+
+interface DocumentRow {
+  id: string;
+  workspace_id: string;
+  title: string;
+  mime_type: string;
+  status: string;
+  extracted_text: string | null;
+  version: string;
+  updated_at: Date;
+}
+
+export interface SyncBatchSummary {
+  claimed: number;
+  succeeded: number;
+  failed: number;
+}
+
+```
+
+**Check this part.** labs/elasticsearch-sync/src/sync-worker.ts import type { Client } from '@elastic/elasticsearch'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-elasticsearch-indexing-pipeline-0298-practice-1" type="testing-challenge" title="Verify the failure boundary in index-mapping.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/elasticsearch-sync/src/index-mapping.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · export async function processOutboxBatch(params: {.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/index-mapping.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0298
+export async function processOutboxBatch(params: {
+  pool: Pool;
+  es: Client;
+  indexName: string;
+  batchSize?: number;
+  refresh?: 'wait_for' | false;
+}): Promise<SyncBatchSummary> {
+  const { pool, es, indexName, batchSize = 50, refresh = false } = params;
+  const pgClient = await pool.connect();
+
+  try {
+    await pgClient.query('BEGIN');
+
+    // Lease a batch of pending outbox events safely across concurrent workers
+    const claimedRes = await pgClient.query<OutboxRow>(
+      `SELECT id, document_id, workspace_id, action, doc_version
+       FROM search_sync_outbox
+       WHERE processed_at IS NULL
+         AND available_at <= now()
+         AND attempts < 5
+       ORDER BY id ASC
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED`,
+      [batchSize],
+    );
+
+    if (claimedRes.rows.length === 0) {
+      await pgClient.query('COMMIT');
+      return { claimed: 0, succeeded: 0, failed: 0 };
+    }
+
+```
+
+**Check this part.** export async function processOutboxBatch(params: { refresh?: 'wait_for' | false; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · Load current authoritative rows from PostgreSQL for all claimed document IDs.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/index-mapping.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0298
+    // Load current authoritative rows from PostgreSQL for all claimed document IDs
+    const docIds = [...new Set(claimedRes.rows.map((r) => r.document_id))];
+    const docsRes = await pgClient.query<DocumentRow>(
+      `SELECT id, workspace_id, title, mime_type, status, extracted_text, version, updated_at
+       FROM documents
+       WHERE id = ANY($1::uuid[])`,
+      [docIds],
+    );
+    const docsById = new Map(docsRes.rows.map((d) => [d.id, d]));
+
+    // Build Elasticsearch _bulk operations
+    const operations: Record<string, unknown>[] = [];
+    for (const event of claimedRes.rows) {
+      const currentDoc = docsById.get(event.document_id);
+      const eventVersion = Number(event.doc_version);
+
+```
+
+**Check this part.** Load current authoritative rows from PostgreSQL for all claimed document IDs const docIds = [...new Set(claimedRes.rows.map((r) => r.document_id))]; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · if (event.action === 'DELETE' || !currentDoc || currentDoc.status !== 'INDEXED') {.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/index-mapping.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0298
+      if (event.action === 'DELETE' || !currentDoc || currentDoc.status !== 'INDEXED') {
+        operations.push({
+          delete: {
+            _index: indexName,
+            _id: event.document_id,
+            version: eventVersion,
+            version_type: 'external_gte',
+          },
+        });
+      } else {
+        operations.push(
+          {
+            index: {
+              _index: indexName,
+              _id: currentDoc.id,
+              version: Number(currentDoc.version),
+              version_type: 'external_gte',
+            },
+          },
+          {
+            workspaceId: currentDoc.workspace_id,
+            status: currentDoc.status,
+            mimeType: currentDoc.mime_type,
+            title: currentDoc.title,
+            extractedText: currentDoc.extracted_text ?? '',
+            updatedAt: currentDoc.updated_at.toISOString(),
+          },
+        );
+      }
+    }
+
+```
+
+**Check this part.** if (event.action === 'DELETE' || !currentDoc || currentDoc.status !== 'INDEXED') { version_type: 'external_gte', Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-elasticsearch-indexing-pipeline-0298-practice-2" type="testing-challenge" title="Verify the failure boundary in index-mapping.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `labs/elasticsearch-sync/src/index-mapping.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · const bulkRes = await es.bulk({.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/index-mapping.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0298
+    const bulkRes = await es.bulk({
+      operations,
+      refresh,
+    });
+
+    let succeeded = 0;
+    let failed = 0;
+
+    for (let i = 0; i < claimedRes.rows.length; i++) {
+      const event = claimedRes.rows[i];
+      const item = bulkRes.items[i];
+      const opResult = item.index ?? item.delete;
+      const status = opResult?.status ?? 500;
+
+      // 200/201 = indexed/deleted; 404 on delete = already absent (idempotent!);
+      // 409 = newer version already indexed in ES (safe to acknowledge!)
+      const isOk =
+        status === 200 ||
+        status === 201 ||
+        (event.action === 'DELETE' && status === 404) ||
+        status === 409;
+
+```
+
+**Check this part.** const bulkRes = await es.bulk({ for (let i = 0; i < claimedRes.rows.length; i++) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · await pgClient.query(.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/index-mapping.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0298
+      if (isOk) {
+        succeeded++;
+        await pgClient.query(
+          `UPDATE search_sync_outbox
+           SET processed_at = now(), last_error = NULL
+           WHERE id = $1`,
+          [event.id],
+        );
+      } else {
+        failed++;
+        const errMsg = JSON.stringify(opResult?.error ?? { status });
+        await pgClient.query(
+          `UPDATE search_sync_outbox
+           SET attempts = attempts + 1,
+               available_at = now() + (interval '1 second' * power(2, attempts + 1)),
+               last_error = $2
+           WHERE id = $1`,
+          [event.id, errMsg],
+        );
+      }
+    }
+
+    await pgClient.query('COMMIT');
+    return { claimed: claimedRes.rows.length, succeeded, failed };
+  } catch (err) {
+    await pgClient.query('ROLLBACK');
+    throw err;
+  } finally {
+    pgClient.release();
+  }
+}
+```
+
+**Check this part.** `UPDATE search_sync_outbox SET processed_at = now(), last_error = NULL Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-elasticsearch-indexing-pipeline-0298" file="labs/elasticsearch-sync/src/index-mapping.ts" title="Complete index-mapping.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // labs/elasticsearch-sync/src/sync-worker.ts
@@ -457,7 +813,7 @@ export async function processOutboxBatch(params: {
   }
 }
 ```
-
+::::
 Look closely at the **idempotency guarantees** built into `processOutboxBatch`:
 1. **`_id: documentId`:** Re-running the same `UPSERT` overwrites the exact same Elasticsearch document rather than creating duplicates.
 2. **`version_type: 'external_gte'`:** If an older event (`version = 1`) arrives *after* a newer event (`version = 2`), Elasticsearch rejects the stale write with `409 Conflict` instead of overwriting newer data—and our worker treats `409` as safely superseded!
@@ -468,6 +824,206 @@ Look closely at the **idempotency guarantees** built into `processOutboxBatch`:
 ## Step 5: Build the Tenant-Filtered BM25 + Fuzzy + Highlight Search Client
 
 Create `labs/elasticsearch-sync/src/search-client.ts`:
+
+**Build `labs/elasticsearch-sync/src/search-client.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · labs/elasticsearch-sync/src/search-client.ts.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/search-client.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0472
+// labs/elasticsearch-sync/src/search-client.ts
+import type { Client } from '@elastic/elasticsearch';
+
+export interface EsSearchHit {
+  id: string;
+  title: string;
+  mimeType: string;
+  score: number;
+  snippet: string;
+}
+
+export interface EsSearchResponse {
+  total: number;
+  hits: EsSearchHit[];
+  mimeTypeFacets: Record<string, number>;
+}
+
+interface EsDocSource {
+  workspaceId: string;
+  title: string;
+  mimeType: string;
+  status: string;
+  extractedText: string;
+  updatedAt: string;
+}
+
+```
+
+**Check this part.** labs/elasticsearch-sync/src/search-client.ts import type { Client } from '@elastic/elasticsearch'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-elasticsearch-indexing-pipeline-0472-practice-1" type="testing-challenge" title="Verify the failure boundary in search-client.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/elasticsearch-sync/src/search-client.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · export async function searchElasticsearchWorkspace(params: {.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/search-client.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0472
+export async function searchElasticsearchWorkspace(params: {
+  es: Client;
+  indexName: string;
+  workspaceId: string;
+  query: string;
+  limit?: number;
+  offset?: number;
+  fuzzy?: boolean;
+}): Promise<EsSearchResponse> {
+  const {
+    es,
+    indexName,
+    workspaceId,
+    query,
+    limit = 20,
+    offset = 0,
+    fuzzy = true,
+  } = params;
+
+```
+
+**Check this part.** export async function searchElasticsearchWorkspace(params: { }): Promise<EsSearchResponse> { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · const response = await es.search<EsDocSource>({.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/search-client.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0472
+  const response = await es.search<EsDocSource>({
+    index: indexName,
+    from: offset,
+    size: limit,
+    query: {
+      bool: {
+        // Mandatory filter context: cached by Lucene bitsets, zero impact on BM25 score
+        filter: [
+          { term: { workspaceId } },
+          { term: { status: 'INDEXED' } },
+        ],
+        must: [
+          {
+            multi_match: {
+              query,
+              fields: ['title^3', 'extractedText'],
+              type: 'best_fields',
+              ...(fuzzy ? { fuzziness: 'AUTO', prefix_length: 1 } : {}),
+            },
+          },
+        ],
+      },
+    },
+    highlight: {
+      pre_tags: ['<mark>'],
+      post_tags: ['</mark>'],
+      fields: {
+        extractedText: { fragment_size: 140, number_of_fragments: 2 },
+        title: { number_of_fragments: 0 },
+      },
+    },
+```
+
+**Check this part.** const response = await es.search<EsDocSource>({ Mandatory filter context: cached by Lucene bitsets, zero impact on BM25 score Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-elasticsearch-indexing-pipeline-0472-practice-2" type="testing-challenge" title="Verify the failure boundary in search-client.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `labs/elasticsearch-sync/src/search-client.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · by_mime_type: {.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/search-client.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0472
+    aggs: {
+      by_mime_type: {
+        terms: { field: 'mimeType', size: 10 },
+      },
+    },
+  });
+
+  const totalObj = response.hits.total;
+  const total = typeof totalObj === 'number' ? totalObj : (totalObj?.value ?? 0);
+
+  const hits: EsSearchHit[] = response.hits.hits.map((hit) => {
+    const src = hit._source!;
+    const highlighted =
+      hit.highlight?.extractedText?.join(' ... ') ??
+      hit.highlight?.title?.[0] ??
+      src.title;
+
+    return {
+      id: hit._id!,
+      title: src.title,
+      mimeType: src.mimeType,
+      score: Number((hit._score ?? 0).toFixed(4)),
+      snippet: highlighted,
+    };
+  });
+
+```
+
+**Check this part.** terms: { field: 'mimeType', size: 10 }, const totalObj = response.hits.total; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · const buckets =.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/search-client.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0472
+  const buckets =
+    (response.aggregations?.by_mime_type as { buckets?: Array<{ key: string; doc_count: number }> })
+      ?.buckets ?? [];
+  const mimeTypeFacets: Record<string, number> = {};
+  for (const b of buckets) {
+    mimeTypeFacets[b.key] = b.doc_count;
+  }
+
+  return { total, hits, mimeTypeFacets };
+}
+```
+
+**Check this part.** (response.aggregations?.by_mime_type as { buckets?: Array<{ key: string; doc_count: number }> }) const mimeTypeFacets: Record<string, number> = {}; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-elasticsearch-indexing-pipeline-0472" file="labs/elasticsearch-sync/src/search-client.ts" title="Complete search-client.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // labs/elasticsearch-sync/src/search-client.ts
@@ -583,7 +1139,7 @@ export async function searchElasticsearchWorkspace(params: {
   return { total, hits, mimeTypeFacets };
 }
 ```
-
+::::
 Notice the two-part `bool` query structure—one of the most important Elasticsearch best practices:
 - **`filter` clause (`workspaceId`, `status`):** Runs in non-scoring **filter context**. Lucene caches filter bitsets in RAM, skips BM25 scoring on those predicates, and guarantees strict tenant isolation.
 - **`must` clause (`multi_match` with `title^3`, `fuzziness: 'AUTO'`):** Runs in scoring **query context**, boosting title matches 3x over body matches while tolerating 1–2 character typos automatically (`"failvoer"` -> `"failover"`).
@@ -593,6 +1149,98 @@ Notice the two-part `bool` query structure—one of the most important Elasticse
 ## Step 6: Run the End-to-End Demo and Automated Vitest Suite
 
 Create `labs/elasticsearch-sync/src/demo.ts`:
+
+**Build `labs/elasticsearch-sync/src/demo.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · labs/elasticsearch-sync/src/demo.ts.** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/demo.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0597
+// labs/elasticsearch-sync/src/demo.ts
+import { Client } from '@elastic/elasticsearch';
+import { Pool } from 'pg';
+import { LAB_CONFIG } from './config.js';
+import { ensureDocumentsIndex } from './index-mapping.js';
+import { processOutboxBatch } from './sync-worker.js';
+import { searchElasticsearchWorkspace } from './search-client.js';
+
+const pool = new Pool({ connectionString: LAB_CONFIG.postgresUrl });
+const es = new Client({ node: LAB_CONFIG.elasticsearchUrl });
+
+try {
+  await ensureDocumentsIndex(es, LAB_CONFIG.indexName);
+  await pool.query('TRUNCATE documents, search_sync_outbox RESTART IDENTITY');
+
+  // 1. Insert documents in PostgreSQL -> trigger populates search_sync_outbox atomically
+  await pool.query(
+    `INSERT INTO documents (id, workspace_id, title, mime_type, status, extracted_text, version)
+     VALUES
+       ('11111111-1111-4111-8111-111111111111', 'ws_acme', 'PostgreSQL Failover Runbook', 'application/pdf', 'INDEXED',
+        'Promote the standby replica immediately during primary failover and verify replication lag.', 1),
+       ('22222222-2222-4222-8222-222222222222', 'ws_acme', 'Office Handbook', 'text/plain', 'INDEXED',
+        'General company guidelines mentioning failover tests once per year.', 1),
+       ('33333333-3333-4333-8333-333333333333', 'ws_other', 'Secret Failover Credentials', 'application/pdf', 'INDEXED',
+        'Private ws_other failover vault keys.', 1)`,
+  );
+
+```
+
+**Check this part.** labs/elasticsearch-sync/src/demo.ts import { Client } from '@elastic/elasticsearch'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-elasticsearch-indexing-pipeline-0597-practice-1" type="testing-challenge" title="Verify the failure boundary in demo.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/elasticsearch-sync/src/demo.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · 2. Sync outbox -> Elasticsearch (refresh: 'wait_for' makes NRT segment immediately searchable).** Add this immediately after the preceding part in `labs/elasticsearch-sync/src/demo.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0597
+  // 2. Sync outbox -> Elasticsearch (refresh: 'wait_for' makes NRT segment immediately searchable)
+  const syncSummary = await processOutboxBatch({
+    pool,
+    es,
+    indexName: LAB_CONFIG.indexName,
+    refresh: 'wait_for',
+  });
+  console.log('Sync summary:', syncSummary);
+
+  // 3. Typo-tolerant ("failvoer") BM25 search scoped strictly to ws_acme
+  const searchRes = await searchElasticsearchWorkspace({
+    es,
+    indexName: LAB_CONFIG.indexName,
+    workspaceId: 'ws_acme',
+    query: 'failvoer',
+  });
+  console.log('\nFuzzy BM25 Search ("failvoer") in ws_acme:');
+  console.log(JSON.stringify(searchRes, null, 2));
+} finally {
+  await pool.end();
+  await es.close();
+}
+```
+
+**Check this part.** 2. Sync outbox -> Elasticsearch (refresh: 'wait_for' makes NRT segment immediately searchable) const syncSummary = await processOutboxBatch({ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-elasticsearch-indexing-pipeline-0597" file="labs/elasticsearch-sync/src/demo.ts" title="Complete demo.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // labs/elasticsearch-sync/src/demo.ts
@@ -645,7 +1293,7 @@ try {
   await es.close();
 }
 ```
-
+::::
 Run the demo:
 
 ```bash
@@ -684,6 +1332,143 @@ Fuzzy BM25 Search ("failvoer") in ws_acme:
 ```
 
 Now create `labs/elasticsearch-sync/test/sync-and-search.test.ts`:
+
+**Build `labs/elasticsearch-sync/test/sync-and-search.test.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 3 · labs/elasticsearch-sync/test/sync-and-search.test.ts.** Add this immediately after the preceding part in `labs/elasticsearch-sync/test/sync-and-search.test.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0688
+// labs/elasticsearch-sync/test/sync-and-search.test.ts
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Client } from '@elastic/elasticsearch';
+import { Pool } from 'pg';
+import { LAB_CONFIG } from '../src/config.js';
+import { ensureDocumentsIndex } from '../src/index-mapping.js';
+import { processOutboxBatch } from '../src/sync-worker.js';
+import { searchElasticsearchWorkspace } from '../src/search-client.js';
+
+const TEST_INDEX = 'docuflow_documents_test_v1';
+
+describe('Elasticsearch Outbox Sync and Tenant Search Lab', () => {
+  const pool = new Pool({ connectionString: LAB_CONFIG.postgresUrl });
+  const es = new Client({ node: LAB_CONFIG.elasticsearchUrl });
+
+  beforeAll(async () => {
+    await ensureDocumentsIndex(es, TEST_INDEX);
+  });
+
+  afterAll(async () => {
+    await es.indices.delete({ index: TEST_INDEX }).catch(() => {});
+    await pool.end();
+    await es.close();
+  });
+
+```
+
+**Check this part.** labs/elasticsearch-sync/test/sync-and-search.test.ts import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-lab-elasticsearch-indexing-pipeline-0688-practice-1" type="testing-challenge" title="Verify the failure boundary in sync-and-search.test.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `labs/elasticsearch-sync/test/sync-and-search.test.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 3 · beforeEach(async () => {.** Add this immediately after the preceding part in `labs/elasticsearch-sync/test/sync-and-search.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0688
+  beforeEach(async () => {
+    await pool.query('TRUNCATE documents, search_sync_outbox RESTART IDENTITY');
+    await es.deleteByQuery({
+      index: TEST_INDEX,
+      refresh: true,
+      query: { match_all: {} },
+    });
+  });
+
+  it('syncs via outbox, matches typos via fuzzy BM25, isolates tenants, and removes deleted docs', async () => {
+    const docId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const otherId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+    await pool.query(
+      `INSERT INTO documents (id, workspace_id, title, mime_type, status, extracted_text, version)
+       VALUES
+         ($1, 'ws_acme', 'Incident Failover Playbook', 'application/pdf', 'INDEXED',
+          'Step-by-step PostgreSQL failover verification.', 1),
+         ($2, 'ws_other', 'Other Tenant Failover Plan', 'text/plain', 'INDEXED',
+          'Confidential ws_other failover procedures.', 1)`,
+      [docId, otherId],
+    );
+
+    const firstSync = await processOutboxBatch({
+      pool,
+      es,
+      indexName: TEST_INDEX,
+      refresh: 'wait_for',
+    });
+    expect(firstSync).toEqual({ claimed: 2, succeeded: 2, failed: 0 });
+
+```
+
+**Check this part.** await pool.query('TRUNCATE documents, search_sync_outbox RESTART IDENTITY'); query: { match_all: {} }, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 3 · Typo-tolerant query ("failvoer") in ws_acme finds only ws_acme's document.** Add this immediately after the preceding part in `labs/elasticsearch-sync/test/sync-and-search.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-lab-elasticsearch-indexing-pipeline-0688
+    // Typo-tolerant query ("failvoer") in ws_acme finds only ws_acme's document
+    const fuzzyRes = await searchElasticsearchWorkspace({
+      es,
+      indexName: TEST_INDEX,
+      workspaceId: 'ws_acme',
+      query: 'failvoer',
+    });
+    expect(fuzzyRes.total).toBe(1);
+    expect(fuzzyRes.hits[0].id).toBe(docId);
+    expect(fuzzyRes.mimeTypeFacets).toEqual({ 'application/pdf': 1 });
+
+    // Delete docId in PostgreSQL -> trigger emits DELETE outbox event -> removed from ES
+    await pool.query('DELETE FROM documents WHERE id = $1', [docId]);
+
+    const deleteSync = await processOutboxBatch({
+      pool,
+      es,
+      indexName: TEST_INDEX,
+      refresh: 'wait_for',
+    });
+    expect(deleteSync).toEqual({ claimed: 1, succeeded: 1, failed: 0 });
+
+    const afterDelete = await searchElasticsearchWorkspace({
+      es,
+      indexName: TEST_INDEX,
+      workspaceId: 'ws_acme',
+      query: 'failover',
+    });
+    expect(afterDelete.total).toBe(0);
+  });
+});
+```
+
+**Check this part.** Typo-tolerant query ("failvoer") in ws_acme finds only ws_acme's document const fuzzyRes = await searchElasticsearchWorkspace({ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-lab-elasticsearch-indexing-pipeline-0688" file="labs/elasticsearch-sync/test/sync-and-search.test.ts" title="Complete sync-and-search.test.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // labs/elasticsearch-sync/test/sync-and-search.test.ts
@@ -774,7 +1559,7 @@ describe('Elasticsearch Outbox Sync and Tenant Search Lab', () => {
   });
 });
 ```
-
+::::
 Run the tests:
 
 ```bash

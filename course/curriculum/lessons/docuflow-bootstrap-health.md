@@ -87,6 +87,8 @@ Update `package.json` so it enables native ESM (`"type": "module"`) and defines 
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
+    "dev": "npm run start:dev",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "start:dev": "tsc -p tsconfig.json && node --watch dist/main.js",
     "test": "npm run build && vitest run",
     "test:watch": "vitest"
@@ -163,7 +165,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['test/**/*.spec.ts'],
+    include: ['test/**/*.spec.ts', 'test/**/*.test.ts'],
   },
 });
 ```

@@ -106,6 +106,458 @@ export interface DownloadUrlResponse {
 
 Now add the three methods inside `DocumentStorageService`:
 
+**Build `src/documents/dto/complete-upload.dto.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 12 · async completeUpload(.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+  async completeUpload(
+    workspaceId: string,
+    documentId: string,
+    uploadId: string,
+  ): Promise<CompletedUploadResponse> {
+    // 1. Load upload intent strictly scoped to workspace + document
+    const intentRes = await this.db.query<{
+      id: string;
+      object_key: string;
+      expected_mime_type: SupportedMimeType;
+      expected_byte_size: string;
+      expires_at: Date;
+      completed_at: Date | null;
+    }>(
+      `SELECT id, object_key, expected_mime_type, expected_byte_size, expires_at, completed_at
+       FROM upload_intents
+       WHERE id = $1 AND workspace_id = $2 AND document_id = $3`,
+      [uploadId, workspaceId, documentId],
+    );
+
+    const intent = intentRes.rows[0];
+    if (!intent) {
+      throw new UploadIntentNotFoundError(uploadId);
+    }
+
+    // Idempotent replay: if this exact uploadId already completed, return the committed document
+    if (intent.completed_at !== null) {
+      return this.loadCompletedDocument(workspaceId, documentId);
+    }
+
+```
+
+**Check this part.** ): Promise<CompletedUploadResponse> { 1. Load upload intent strictly scoped to workspace + document Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-quotas-downloads-cleanup-0109-practice-1" type="testing-challenge" title="Verify the failure boundary in complete-upload.dto.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `src/documents/dto/complete-upload.dto.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 12 · if (new Date(intent.expires_at).getTime() < Date.now()) {.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+    if (new Date(intent.expires_at).getTime() < Date.now()) {
+      await this.s3.deleteObject(intent.object_key).catch(() => undefined);
+      throw new UploadIntentNotFoundError(uploadId);
+    }
+
+    // 2. Fetch and validate bytes from S3 OUTSIDE any PostgreSQL transaction
+    let rawBytes: Buffer;
+    try {
+      rawBytes = await this.s3.readObjectBounded(intent.object_key);
+    } catch (err) {
+      if (err instanceof InvalidFileContentError) {
+        await this.s3.deleteObject(intent.object_key).catch(() => undefined);
+        throw err;
+      }
+      throw new InvalidFileContentError(
+        'Uploaded file could not be read from object storage; ensure the presigned PUT succeeded',
+      );
+    }
+
+```
+
+**Check this part.** if (new Date(intent.expires_at).getTime() < Date.now()) { await this.s3.deleteObject(intent.object_key).catch(() => undefined); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 12 · const expectedBytes = Number(intent.expected_byte_size);.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+    const expectedBytes = Number(intent.expected_byte_size);
+    let validated: { byteSize: number; contentSha256: string };
+    try {
+      if (rawBytes.length !== expectedBytes) {
+        throw new InvalidFileContentError(
+          `Uploaded byte size (${rawBytes.length}) does not match declared size (${expectedBytes})`,
+        );
+      }
+      validated = validateUploadedBytes(rawBytes, intent.expected_mime_type);
+    } catch (err) {
+      // Immediately purge invalid/spoofed object so it never lingers in S3
+      await this.s3.deleteObject(intent.object_key).catch(() => undefined);
+      throw err;
+    }
+
+    // 3. Atomic PostgreSQL transaction: lock workspace row, enforce quota, transition to QUEUED
+    try {
+      const committed = await this.db.withTransaction(async (client) => {
+        // Parent lock FIRST (prevents deadlocks with DELETE)
+        const wsRes = await client.query<{ quota_bytes: string; used_bytes: string }>(
+          `SELECT quota_bytes, used_bytes
+           FROM workspaces
+           WHERE id = $1
+           FOR UPDATE`,
+          [workspaceId],
+        );
+        const ws = wsRes.rows[0];
+        if (!ws) {
+          throw new DocumentNotFoundError(workspaceId, documentId);
+        }
+
+```
+
+**Check this part.** const expectedBytes = Number(intent.expected_byte_size); let validated: { byteSize: number; contentSha256: string }; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 12 · Re-check document & intent state inside the lock.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+        // Re-check document & intent state inside the lock
+        const docRes = await client.query<{
+          status: string;
+          object_key: string | null;
+          mime_type: string;
+          byte_size: string | null;
+          content_sha256: string | null;
+          uploaded_at: Date | null;
+        }>(
+          `SELECT status, object_key, mime_type, byte_size, content_sha256, uploaded_at
+           FROM documents
+           WHERE workspace_id = $1 AND id = $2
+           FOR UPDATE`,
+          [workspaceId, documentId],
+        );
+        const doc = docRes.rows[0];
+        if (!doc) {
+          throw new DocumentNotFoundError(workspaceId, documentId);
+        }
+
+```
+
+**Check this part.** Re-check document & intent state inside the lock const docRes = await client.query<{ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 12 · Concurrent idempotent retry of the exact same uploadId.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+        // Concurrent idempotent retry of the exact same uploadId
+        if (doc.object_key === intent.object_key && doc.uploaded_at) {
+          return {
+            id: documentId,
+            workspaceId,
+            status: doc.status,
+            mimeType: doc.mime_type,
+            byteSize: Number(doc.byte_size),
+            contentSha256: doc.content_sha256!,
+            uploadedAt: doc.uploaded_at.toISOString(),
+          };
+        }
+
+        if (doc.status !== 'PENDING_UPLOAD' || doc.object_key !== null) {
+          throw new InvalidDocumentStateError(
+            `Document "${documentId}" already has uploaded content`,
+          );
+        }
+
+        // Authoritative atomic quota check under exclusive workspace row lock
+        const quotaBytes = Number(ws.quota_bytes);
+        const usedBytes = Number(ws.used_bytes);
+        if (usedBytes + validated.byteSize > quotaBytes) {
+          throw new WorkspaceQuotaExceededError(
+            workspaceId,
+            quotaBytes,
+            usedBytes,
+            validated.byteSize,
+          );
+        }
+
+```
+
+**Check this part.** Concurrent idempotent retry of the exact same uploadId if (doc.object_key === intent.object_key && doc.uploaded_at) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 12 · await client.query(.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+        await client.query(
+          `UPDATE workspaces
+           SET used_bytes = used_bytes + $2
+           WHERE id = $1`,
+          [workspaceId, validated.byteSize],
+        );
+
+        const updatedDoc = await client.query<{
+          status: string;
+          mime_type: string;
+          uploaded_at: Date;
+        }>(
+          `UPDATE documents
+           SET object_key = $3,
+               byte_size = $4,
+               content_sha256 = $5,
+               uploaded_at = now(),
+               status = 'QUEUED',
+               updated_at = now()
+           WHERE workspace_id = $1 AND id = $2 AND status = 'PENDING_UPLOAD'
+           RETURNING status, mime_type, uploaded_at`,
+          [workspaceId, documentId, intent.object_key, validated.byteSize, validated.contentSha256],
+        );
+
+        await client.query(
+          `UPDATE upload_intents
+           SET completed_at = now()
+           WHERE id = $1`,
+          [uploadId],
+        );
+
+```
+
+**Check this part.** SET used_bytes = used_bytes + $2 [workspaceId, validated.byteSize], Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 12 · const row = updatedDoc.rows[0];.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+        const row = updatedDoc.rows[0];
+        return {
+          id: documentId,
+          workspaceId,
+          status: row.status,
+          mimeType: row.mime_type,
+          byteSize: validated.byteSize,
+          contentSha256: validated.contentSha256,
+          uploadedAt: row.uploaded_at.toISOString(),
+        };
+      });
+
+      return committed;
+    } catch (err) {
+      // If quota failed or doc was already completed by a different upload, delete the rejected S3 object
+      if (
+        err instanceof WorkspaceQuotaExceededError ||
+        err instanceof InvalidDocumentStateError
+      ) {
+        await this.s3.deleteObject(intent.object_key).catch(() => undefined);
+      }
+      throw err;
+    }
+  }
+
+```
+
+**Check this part.** const row = updatedDoc.rows[0]; byteSize: validated.byteSize, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-quotas-downloads-cleanup-0109-practice-2" type="testing-challenge" title="Verify the failure boundary in complete-upload.dto.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `src/documents/dto/complete-upload.dto.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 8 of 12 · private async loadCompletedDocument(.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+  private async loadCompletedDocument(
+    workspaceId: string,
+    documentId: string,
+  ): Promise<CompletedUploadResponse> {
+    const res = await this.db.query<{
+      status: string;
+      mime_type: string;
+      byte_size: string;
+      content_sha256: string;
+      uploaded_at: Date;
+    }>(
+      `SELECT status, mime_type, byte_size, content_sha256, uploaded_at
+       FROM documents
+       WHERE workspace_id = $1 AND id = $2 AND object_key IS NOT NULL`,
+      [workspaceId, documentId],
+    );
+    const row = res.rows[0];
+    if (!row) {
+      throw new DocumentNotFoundError(workspaceId, documentId);
+    }
+    return {
+      id: documentId,
+      workspaceId,
+      status: row.status,
+      mimeType: row.mime_type,
+      byteSize: Number(row.byte_size),
+      contentSha256: row.content_sha256,
+      uploadedAt: row.uploaded_at.toISOString(),
+    };
+  }
+
+```
+
+**Check this part.** private async loadCompletedDocument( ): Promise<CompletedUploadResponse> { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 9 of 12 · async getDownloadUrl(.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+  async getDownloadUrl(
+    workspaceId: string,
+    documentId: string,
+  ): Promise<DownloadUrlResponse> {
+    const res = await this.db.query<{
+      title: string;
+      mime_type: string;
+      object_key: string | null;
+      byte_size: string | null;
+      content_sha256: string | null;
+    }>(
+      `SELECT title, mime_type, object_key, byte_size, content_sha256
+       FROM documents
+       WHERE workspace_id = $1 AND id = $2`,
+      [workspaceId, documentId],
+    );
+
+    const doc = res.rows[0];
+    if (!doc) {
+      throw new DocumentNotFoundError(workspaceId, documentId);
+    }
+    if (!doc.object_key || !doc.byte_size || !doc.content_sha256) {
+      throw new DocumentContentMissingError(documentId);
+    }
+
+    const ext = doc.mime_type === 'application/pdf' ? '.pdf' : '.txt';
+    const filename = doc.title.toLowerCase().endsWith(ext) ? doc.title : `${doc.title}${ext}`;
+
+```
+
+**Check this part.** ): Promise<DownloadUrlResponse> { const res = await this.db.query<{ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 10 of 12 · const presigned = await this.s3.createPresignedDownloadUrl({.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+    const presigned = await this.s3.createPresignedDownloadUrl({
+      objectKey: doc.object_key,
+      downloadFilename: filename,
+      expiresInSeconds: 60,
+    });
+
+    return {
+      url: presigned.url,
+      expiresInSeconds: presigned.expiresInSeconds,
+      mimeType: doc.mime_type,
+      byteSize: Number(doc.byte_size),
+      contentSha256: doc.content_sha256,
+    };
+  }
+
+  /**
+   * Two-phase deletion:
+   * 1. Atomically lock workspace, delete document, and release used_bytes in PostgreSQL.
+   * 2. After commit, delete the S3 object (if S3 fails, orphan sweep cleans it up).
+   */
+  async deleteDocumentWithStorage(workspaceId: string, documentId: string): Promise<void> {
+    const deletedObjectKey = await this.db.withTransaction(async (client) => {
+      // Lock workspace first (identical lock order to completeUpload -> deadlock-free)
+      await client.query(
+        `SELECT id FROM workspaces WHERE id = $1 FOR UPDATE`,
+        [workspaceId],
+      );
+
+```
+
+**Check this part.** const presigned = await this.s3.createPresignedDownloadUrl({ objectKey: doc.object_key, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 11 of 12 · const deleted = await client.query<{.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+      const deleted = await client.query<{
+        object_key: string | null;
+        byte_size: string | null;
+      }>(
+        `DELETE FROM documents
+         WHERE workspace_id = $1 AND id = $2
+         RETURNING object_key, byte_size`,
+        [workspaceId, documentId],
+      );
+
+      const row = deleted.rows[0];
+      if (!row) {
+        throw new DocumentNotFoundError(workspaceId, documentId);
+      }
+
+      const freedBytes = row.byte_size ? Number(row.byte_size) : 0;
+      if (freedBytes > 0) {
+        await client.query(
+          `UPDATE workspaces
+           SET used_bytes = GREATEST(0, used_bytes - $2)
+           WHERE id = $1`,
+          [workspaceId, freedBytes],
+        );
+      }
+
+      return row.object_key;
+    });
+
+```
+
+**Check this part.** const deleted = await client.query<{ object_key: string | null; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 12 of 12 · if (deletedObjectKey) {.** Add this immediately after the preceding part in `src/documents/dto/complete-upload.dto.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0109
+    if (deletedObjectKey) {
+      await this.s3.deleteObject(deletedObjectKey).catch((err) => {
+        // Log structured warning; do NOT fail the 204 response since DB commit succeeded.
+        // StorageCleanupService will reclaim the unreferenced S3 key after the grace period.
+        console.warn('Post-delete S3 cleanup failed; deferred to orphan sweep', {
+          workspaceId,
+          documentId,
+          deletedObjectKey,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
+  }
+```
+
+**Check this part.** await this.s3.deleteObject(deletedObjectKey).catch((err) => { Log structured warning; do NOT fail the 204 response since DB commit succeeded. Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-quotas-downloads-cleanup-0109" file="src/documents/dto/complete-upload.dto.ts" title="Complete complete-upload.dto.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```ts
   async completeUpload(
     workspaceId: string,
@@ -423,7 +875,7 @@ Now add the three methods inside `DocumentStorageService`:
     }
   }
 ```
-
+::::
 ---
 
 ## Step 3: Wire the Controller Endpoints (`complete-upload`, `download`, `DELETE`)
@@ -470,6 +922,132 @@ Check how `WorkspaceAccessGuard` (built in Milestone 4) automatically enforces l
 ## Step 4: Implement `StorageCleanupService` for Orphan Sweeps
 
 Create `src/storage/storage-cleanup.service.ts` and register it in `StorageModule`:
+
+**Build `src/storage/storage-cleanup.service.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 3 · src/storage/storage-cleanup.service.ts.** Add this immediately after the preceding part in `src/storage/storage-cleanup.service.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0474
+// src/storage/storage-cleanup.service.ts
+import { Injectable } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service.js';
+import { S3StorageService } from './s3-storage.service.js';
+
+export interface CleanupSweepReport {
+  expiredIntentsDeleted: number;
+  unreferencedObjectsDeleted: number;
+}
+
+@Injectable()
+export class StorageCleanupService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly s3: S3StorageService,
+  ) {}
+
+  /**
+   * Sweeps two classes of orphaned objects safely:
+   * 1. Expired, uncompleted upload_intents past the grace window.
+   * 2. S3 objects under workspaces/ older than gracePeriodMs not referenced by
+   *    either documents.object_key or an active upload_intents.object_key.
+   */
+  async sweepOrphans(options?: { gracePeriodMs?: number; now?: Date }): Promise<CleanupSweepReport> {
+    const gracePeriodMs = options?.gracePeriodMs ?? 5 * 60 * 1000; // default 5 minutes
+    const now = options?.now ?? new Date();
+    const cutoff = new Date(now.getTime() - gracePeriodMs);
+
+```
+
+**Check this part.** src/storage/storage-cleanup.service.ts import { Injectable } from '@nestjs/common'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-quotas-downloads-cleanup-0474-practice-1" type="testing-challenge" title="Verify the failure boundary in storage-cleanup.service.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `src/storage/storage-cleanup.service.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 3 · Phase 1: Delete expired incomplete upload intents and their S3 blobs.** Add this immediately after the preceding part in `src/storage/storage-cleanup.service.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0474
+    // Phase 1: Delete expired incomplete upload intents and their S3 blobs
+    const expiredRes = await this.db.query<{ id: string; object_key: string }>(
+      `SELECT id, object_key
+       FROM upload_intents
+       WHERE completed_at IS NULL AND expires_at < $1
+       ORDER BY expires_at ASC
+       LIMIT 200`,
+      [cutoff],
+    );
+
+    let expiredIntentsDeleted = 0;
+    for (const row of expiredRes.rows) {
+      await this.s3.deleteObject(row.object_key);
+      await this.db.query(
+        `DELETE FROM upload_intents WHERE id = $1 AND completed_at IS NULL`,
+        [row.id],
+      );
+      expiredIntentsDeleted += 1;
+    }
+
+    // Phase 2: Reconcile any unreferenced S3 objects older than gracePeriodMs
+    const listed = await this.s3.listObjectsByPrefix('workspaces/', 500);
+    const candidates = listed.filter(
+      (obj) => obj.lastModified && obj.lastModified.getTime() < cutoff.getTime(),
+    );
+
+```
+
+**Check this part.** Phase 1: Delete expired incomplete upload intents and their S3 blobs const expiredRes = await this.db.query<{ id: string; object_key: string }>( Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 3 · let unreferencedObjectsDeleted = 0;.** Add this immediately after the preceding part in `src/storage/storage-cleanup.service.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0474
+    let unreferencedObjectsDeleted = 0;
+    if (candidates.length > 0) {
+      const candidateKeys = candidates.map((c) => c.key);
+      const referenced = await this.db.query<{ object_key: string }>(
+        `SELECT object_key FROM documents WHERE object_key = ANY($1::text[])
+         UNION
+         SELECT object_key FROM upload_intents WHERE object_key = ANY($1::text[])`,
+        [candidateKeys],
+      );
+      const liveSet = new Set(referenced.rows.map((r) => r.object_key));
+
+      for (const obj of candidates) {
+        if (!liveSet.has(obj.key)) {
+          await this.s3.deleteObject(obj.key);
+          unreferencedObjectsDeleted += 1;
+        }
+      }
+    }
+
+    return { expiredIntentsDeleted, unreferencedObjectsDeleted };
+  }
+}
+```
+
+**Check this part.** let unreferencedObjectsDeleted = 0; if (candidates.length > 0) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-quotas-downloads-cleanup-0474" file="src/storage/storage-cleanup.service.ts" title="Complete storage-cleanup.service.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // src/storage/storage-cleanup.service.ts
@@ -549,7 +1127,7 @@ export class StorageCleanupService {
   }
 }
 ```
-
+::::
 Add `StorageCleanupService` to `providers` and `exports` in `src/storage/storage.module.ts`.
 
 ---
@@ -557,6 +1135,396 @@ Add `StorageCleanupService` to `providers` and `exports` in `src/storage/storage
 ## Step 5: Comprehensive End-to-End, Quota Race, and Security Tests
 
 Create `test/storage-quotas-downloads-cleanup.e2e.test.ts` verifying every invariant—including a real concurrent quota race against PostgreSQL `FOR UPDATE` and cross-tenant download isolation:
+
+**Build `test/storage-quotas-downloads-cleanup.e2e.test.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 10 · test/storage-quotas-downloads-cleanup.e2e.test.ts.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+// test/storage-quotas-downloads-cleanup.e2e.test.ts
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { createHash } from 'node:crypto';
+import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
+import { AppModule } from '../src/app.module.js';
+import { configureApp } from '../src/app.setup.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { S3StorageService } from '../src/storage/s3-storage.service.js';
+import { StorageCleanupService } from '../src/storage/storage-cleanup.service.js';
+
+const VALID_PDF = Buffer.from(
+  '%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n',
+  'latin1',
+);
+
+describe('Milestone 5 Part 2: Verification, Quotas, Secure Downloads, and Cleanup', () => {
+  let app: INestApplication;
+  let db: DatabaseService;
+  let s3: S3StorageService;
+  let cleanup: StorageCleanupService;
+
+  let acmeWriter: string;
+  let acmeReader: string;
+  let otherWriter: string;
+  const wsAcme = 'acme-m5-p2';
+  const wsOther = 'other-m5-p2';
+
+```
+
+**Check this part.** test/storage-quotas-downloads-cleanup.e2e.test.ts import { afterAll, beforeAll, describe, expect, it } from 'vitest'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-quotas-downloads-cleanup-0561-practice-1" type="testing-challenge" title="Verify the failure boundary in storage-quotas-downloads-cleanup.e2e.test.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `test/storage-quotas-downloads-cleanup.e2e.test.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 10 · beforeAll(async () => {.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+
+    db = app.get(DatabaseService);
+    s3 = app.get(S3StorageService);
+    cleanup = app.get(StorageCleanupService);
+    await s3.ensureLocalBucket();
+
+    ({ writerToken: acmeWriter, readerToken: acmeReader } = await seedWorkspaceAndUsers(
+      app,
+      wsAcme,
+      { quotaBytes: 1024 * 1024 },
+    ));
+    ({ writerToken: otherWriter } = await seedWorkspaceAndUsers(app, wsOther, {
+      quotaBytes: 1024 * 1024,
+    }));
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('completes PDF upload, verifies SHA-256, serves attachment download, and enforces tenant isolation', async () => {
+    const server = app.getHttpServer();
+
+```
+
+**Check this part.** const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile(); app = moduleRef.createNestApplication(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 10 · 1. Create document.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    // 1. Create document
+    const created = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ title: 'Q4 "Board" Report', mimeType: 'application/pdf' })
+      .expect(201);
+    const docId = created.body.id;
+
+    // 2. Request upload URL & upload bytes directly to Moto S3
+    const intent = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents/${docId}/upload-url`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ mimeType: 'application/pdf', byteSize: VALID_PDF.length })
+      .expect(201);
+
+    const putRes = await fetch(intent.body.uploadUrl, {
+      method: 'PUT',
+      headers: intent.body.requiredHeaders,
+      body: VALID_PDF,
+    });
+    expect(putRes.status).toBe(200);
+
+    // 3. Complete upload -> transitions to QUEUED with verified SHA-256
+    const expectedSha = createHash('sha256').update(VALID_PDF).digest('hex');
+    const completed = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents/${docId}/complete-upload`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ uploadId: intent.body.uploadId })
+      .expect(200);
+
+```
+
+**Check this part.** const created = await request(server) .post(`/api/v1/workspaces/${wsAcme}/documents`) Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 10 · expect(completed.body.status).toBe('QUEUED');.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    expect(completed.body.status).toBe('QUEUED');
+    expect(completed.body.byteSize).toBe(VALID_PDF.length);
+    expect(completed.body.contentSha256).toBe(expectedSha);
+
+    // Idempotent replay with the same uploadId succeeds cleanly
+    const replay = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents/${docId}/complete-upload`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ uploadId: intent.body.uploadId })
+      .expect(200);
+    expect(replay.body.contentSha256).toBe(expectedSha);
+
+    // 4. Cross-tenant download attempts MUST fail
+    await request(server)
+      .get(`/api/v1/workspaces/${wsAcme}/documents/${docId}/download`)
+      .set('Authorization', `Bearer ${otherWriter}`)
+      .expect(403);
+
+    await request(server)
+      .get(`/api/v1/workspaces/${wsOther}/documents/${docId}/download`)
+      .set('Authorization', `Bearer ${otherWriter}`)
+      .expect(404);
+
+    // 5. Authorized workspace reader gets 60s presigned attachment URL + Cache-Control: no-store
+    const dl = await request(server)
+      .get(`/api/v1/workspaces/${wsAcme}/documents/${docId}/download`)
+      .set('Authorization', `Bearer ${acmeReader}`)
+      .expect(200);
+
+```
+
+**Check this part.** expect(completed.body.status).toBe('QUEUED'); expect(completed.body.byteSize).toBe(VALID_PDF.length); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 10 · expect(dl.headers['cache-control']).toBe('no-store');.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    expect(dl.headers['cache-control']).toBe('no-store');
+    expect(dl.body.expiresInSeconds).toBe(60);
+
+    const fetched = await fetch(dl.body.url);
+    expect(fetched.status).toBe(200);
+    expect(fetched.headers.get('content-disposition')).toMatch(/^attachment; filename="/);
+    const downloadedBytes = Buffer.from(await fetched.arrayBuffer());
+    expect(downloadedBytes.equals(VALID_PDF)).toBe(true);
+  });
+
+  it('rejects spoofed HTML uploaded as PDF, deletes the S3 blob, and leaves quota unchanged', async () => {
+    const server = app.getHttpServer();
+    const spoofed = Buffer.from('<html><script>alert(1)</script></html>', 'utf8');
+
+    const created = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ title: 'Spoofed PDF', mimeType: 'application/pdf' })
+      .expect(201);
+
+    const intent = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents/${created.body.id}/upload-url`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ mimeType: 'application/pdf', byteSize: spoofed.length })
+      .expect(201);
+
+```
+
+**Check this part.** expect(dl.headers['cache-control']).toBe('no-store'); expect(dl.body.expiresInSeconds).toBe(60); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 10 · await fetch(intent.body.uploadUrl, {.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    await fetch(intent.body.uploadUrl, {
+      method: 'PUT',
+      headers: intent.body.requiredHeaders,
+      body: spoofed,
+    });
+
+    await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents/${created.body.id}/complete-upload`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ uploadId: intent.body.uploadId })
+      .expect(422);
+
+    // Verify invalid object was purged from S3
+    await expect(s3.readObjectBounded(intent.body.objectKey)).rejects.toThrow();
+  });
+
+  it('serializes concurrent quota completion races via PostgreSQL FOR UPDATE', async () => {
+    const server = app.getHttpServer();
+    const raceWs = 'quota-race-ws';
+    const { writerToken } = await seedWorkspaceAndUsers(app, raceWs, { quotaBytes: 100 });
+
+    const payload = Buffer.from('A'.repeat(70), 'utf8'); // 70 bytes each; 70 + 70 = 140 > 100
+
+```
+
+**Check this part.** await fetch(intent.body.uploadUrl, { headers: intent.body.requiredHeaders, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-quotas-downloads-cleanup-0561-practice-2" type="testing-challenge" title="Verify the failure boundary in storage-quotas-downloads-cleanup.e2e.test.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 7 of 10 · Create two documents and upload both directly to S3 BEFORE completing either.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    // Create two documents and upload both directly to S3 BEFORE completing either
+    const [d1, d2] = await Promise.all([
+      request(server)
+        .post(`/api/v1/workspaces/${raceWs}/documents`)
+        .set('Authorization', `Bearer ${writerToken}`)
+        .send({ title: 'Race Doc 1', mimeType: 'text/plain' })
+        .expect(201),
+      request(server)
+        .post(`/api/v1/workspaces/${raceWs}/documents`)
+        .set('Authorization', `Bearer ${writerToken}`)
+        .send({ title: 'Race Doc 2', mimeType: 'text/plain' })
+        .expect(201),
+    ]);
+
+    const [i1, i2] = await Promise.all([
+      request(server)
+        .post(`/api/v1/workspaces/${raceWs}/documents/${d1.body.id}/upload-url`)
+        .set('Authorization', `Bearer ${writerToken}`)
+        .send({ mimeType: 'text/plain', byteSize: payload.length })
+        .expect(201),
+      request(server)
+        .post(`/api/v1/workspaces/${raceWs}/documents/${d2.body.id}/upload-url`)
+        .set('Authorization', `Bearer ${writerToken}`)
+        .send({ mimeType: 'text/plain', byteSize: payload.length })
+        .expect(201),
+    ]);
+
+```
+
+**Check this part.** Create two documents and upload both directly to S3 BEFORE completing either const [d1, d2] = await Promise.all([ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 8 of 10 · await Promise.all([.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    await Promise.all([
+      fetch(i1.body.uploadUrl, { method: 'PUT', headers: i1.body.requiredHeaders, body: payload }),
+      fetch(i2.body.uploadUrl, { method: 'PUT', headers: i2.body.requiredHeaders, body: payload }),
+    ]);
+
+    // Fire BOTH completions concurrently!
+    const [r1, r2] = await Promise.all([
+      request(server)
+        .post(`/api/v1/workspaces/${raceWs}/documents/${d1.body.id}/complete-upload`)
+        .set('Authorization', `Bearer ${writerToken}`)
+        .send({ uploadId: i1.body.uploadId }),
+      request(server)
+        .post(`/api/v1/workspaces/${raceWs}/documents/${d2.body.id}/complete-upload`)
+        .set('Authorization', `Bearer ${writerToken}`)
+        .send({ uploadId: i2.body.uploadId }),
+    ]);
+
+    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+
+    const wsRow = await db.query<{ used_bytes: string }>(
+      'SELECT used_bytes FROM workspaces WHERE id = $1',
+      [raceWs],
+    );
+    expect(Number(wsRow.rows[0].used_bytes)).toBe(70);
+
+```
+
+**Check this part.** fetch(i1.body.uploadUrl, { method: 'PUT', headers: i1.body.requiredHeaders, body: payload }), fetch(i2.body.uploadUrl, { method: 'PUT', headers: i2.body.requiredHeaders, body: payload }), Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 9 of 10 · Deleting the winning document releases all 70 bytes of quota back to 0.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    // Deleting the winning document releases all 70 bytes of quota back to 0
+    const winnerDocId = r1.status === 200 ? d1.body.id : d2.body.id;
+    await request(server)
+      .delete(`/api/v1/workspaces/${raceWs}/documents/${winnerDocId}`)
+      .set('Authorization', `Bearer ${writerToken}`)
+      .expect(204);
+
+    const afterDelete = await db.query<{ used_bytes: string }>(
+      'SELECT used_bytes FROM workspaces WHERE id = $1',
+      [raceWs],
+    );
+    expect(Number(afterDelete.rows[0].used_bytes)).toBe(0);
+  });
+
+  it('sweeps expired abandoned upload intents and removes their orphaned S3 objects', async () => {
+    const server = app.getHttpServer();
+    const created = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ title: 'Abandoned Upload', mimeType: 'text/plain' })
+      .expect(201);
+
+    const payload = Buffer.from('abandoned bytes', 'utf8');
+    const intent = await request(server)
+      .post(`/api/v1/workspaces/${wsAcme}/documents/${created.body.id}/upload-url`)
+      .set('Authorization', `Bearer ${acmeWriter}`)
+      .send({ mimeType: 'text/plain', byteSize: payload.length })
+      .expect(201);
+
+```
+
+**Check this part.** Deleting the winning document releases all 70 bytes of quota back to 0 const winnerDocId = r1.status === 200 ? d1.body.id : d2.body.id; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 10 of 10 · Client uploads to S3 and abandons without calling complete-upload.** Add this immediately after the preceding part in `test/storage-quotas-downloads-cleanup.e2e.test.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-quotas-downloads-cleanup-0561
+    // Client uploads to S3 and abandons without calling complete-upload
+    await fetch(intent.body.uploadUrl, {
+      method: 'PUT',
+      headers: intent.body.requiredHeaders,
+      body: payload,
+    });
+
+    // Backdate expires_at to simulate expiry past grace window
+    await db.query(
+      `UPDATE upload_intents SET expires_at = now() - interval '20 minutes' WHERE id = $1`,
+      [intent.body.uploadId],
+    );
+
+    const report = await cleanup.sweepOrphans({ gracePeriodMs: 5 * 60 * 1000 });
+    expect(report.expiredIntentsDeleted).toBeGreaterThanOrEqual(1);
+
+    // Orphaned S3 object is gone
+    await expect(s3.readObjectBounded(intent.body.objectKey)).rejects.toThrow();
+  });
+});
+```
+
+**Check this part.** Client uploads to S3 and abandons without calling complete-upload await fetch(intent.body.uploadUrl, { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-quotas-downloads-cleanup-0561" file="test/storage-quotas-downloads-cleanup.e2e.test.ts" title="Complete storage-quotas-downloads-cleanup.e2e.test.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 // test/storage-quotas-downloads-cleanup.e2e.test.ts
@@ -827,7 +1795,7 @@ describe('Milestone 5 Part 2: Verification, Quotas, Secure Downloads, and Cleanu
   });
 });
 ```
-
+::::
 Run the full test suite:
 
 ```bash

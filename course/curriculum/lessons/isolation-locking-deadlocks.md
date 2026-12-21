@@ -214,6 +214,137 @@ Now repeat Steps 1–6 using **canonical ascending order** (`acct_a` first in *b
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node deadlock-ordering-lab.mjs`
 
+**Assembly guide for `deadlock-ordering-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Follow a waiting transaction to the row owner until the chain ends or repeats.**
+
+```js part=build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs
+class RowLockManager {
+  constructor() {
+    this.owners = new Map(); // rowId -> txId
+    this.waitingFor = new Map(); // txId -> rowId
+  }
+
+  hasCycle(startTx) {
+    const visited = new Set();
+    let curr = startTx;
+    while (curr) {
+      if (visited.has(curr)) return true;
+      visited.add(curr);
+      const wantedRow = this.waitingFor.get(curr);
+      if (!wantedRow) return false;
+      curr = this.owners.get(wantedRow);
+    }
+    return false;
+  }
+```
+
+A visited set distinguishes a long queue from a loop. The model assumes one pending request per transaction. Draw the edges for two rows before simulating them.
+
+**2 · Register contention before checking for a cycle.**
+
+```js part=build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs
+  acquire(txId, rowId) {
+    const currentOwner = this.owners.get(rowId);
+    if (!currentOwner || currentOwner === txId) {
+      this.owners.set(rowId, txId);
+      this.waitingFor.delete(txId);
+      return 'ACQUIRED';
+    }
+    this.waitingFor.set(txId, rowId);
+    if (this.hasCycle(txId)) {
+      this.waitingFor.delete(txId);
+      const err = new Error(`Deadlock detected when ${txId} requested ${rowId} (held by ${currentOwner})`);
+      err.code = '40P01';
+      throw err;
+    }
+    return 'WAITING';
+  }
+```
+
+A free or already owned row needs no wait. A newly inserted edge can close a cycle. Inspect the error code and notice that deleting the wait edge alone cannot free locks already held.
+
+::::exercise{id="build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs-3" type="your-turn" title="Release only the finishing transaction’s locks"}
+
+Continue `deadlock-ordering-lab.mjs` at the current insertion point. Add releaseAll(txId). Remove every row owned by that transaction and clear its pending request, preserving other owners. Close the class.
+
+:::hint
+Iterate the owners map as row and owner pairs.
+:::
+
+:::hint
+The waitingFor map uses transaction IDs as keys. The owners map uses row IDs.
+:::
+
+:::solution
+```js part=build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs
+  releaseAll(txId) {
+    for (const [rowId, owner] of this.owners.entries()) {
+      if (owner === txId) this.owners.delete(rowId);
+    }
+    this.waitingFor.delete(txId);
+  }
+}
+```
+
+Give A two rows and B a third, then release A. Verify B still owns its row. Clearing the entire map could permit two concurrent writers to enter the same critical section.
+:::
+::::
+
+**4 · Construct the smallest opposing-order cycle.**
+
+```js part=build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs
+console.log('--- Case 1: Inconsistent Lock Order (A->B vs B->A) ---');
+const mgr1 = new RowLockManager();
+console.log('Tx1 lock doc_A:', mgr1.acquire('Tx1', 'doc_A'));
+console.log('Tx2 lock doc_B:', mgr1.acquire('Tx2', 'doc_B'));
+console.log('Tx1 lock doc_B:', mgr1.acquire('Tx1', 'doc_B'));
+try {
+  mgr1.acquire('Tx2', 'doc_A');
+} catch (err) {
+  console.log(`SQLSTATE ${err.code}: ${err.message}`);
+}
+```
+
+Notice which request merely waits and which closes the loop. The simulator throws a database-like error. A real caller must roll back before retrying.
+
+::::exercise{id="build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs-5" type="refactoring" title="Remove the cycle by construction"}
+
+Continue `deadlock-ordering-lab.mjs` at the current insertion point. Repeat with a new manager. Sort opposite input arrays containing doc_A and doc_B before requesting either row. Demonstrate waiting, release, then successful reacquisition.
+
+:::hint
+Both transactions need the same first lock. A waiting transaction must stop requesting more locks.
+:::
+
+:::hint
+Let Tx1 finish both acquisitions and release before retrying Tx2’s first request.
+:::
+
+:::solution
+```js part=build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs
+console.log('\n--- Case 2: Canonical Sorted Lock Order (A->B for both) ---');
+const mgr2 = new RowLockManager();
+const tx1Targets = ['doc_B', 'doc_A'].sort();
+const tx2Targets = ['doc_A', 'doc_B'].sort();
+
+console.log('Tx1 sorted order:', tx1Targets);
+console.log('Tx2 sorted order:', tx2Targets);
+console.log('Tx1 lock first:', mgr2.acquire('Tx1', tx1Targets[0]));
+console.log('Tx2 lock first:', mgr2.acquire('Tx2', tx2Targets[0])); // WAITING, no cycle!
+console.log('Tx1 lock second:', mgr2.acquire('Tx1', tx1Targets[1]));
+mgr2.releaseAll('Tx1');
+console.log('Tx1 committed and released locks.');
+console.log('Tx2 unblocks lock first:', mgr2.acquire('Tx2', tx2Targets[0]));
+console.log('Tx2 lock second:', mgr2.acquire('Tx2', tx2Targets[1]));
+mgr2.releaseAll('Tx2');
+console.log('Tx2 committed cleanly with zero deadlock.');
+```
+
+Trace one WAITING and no deadlock. The ordering reduces one class of cycles but can still serialize hot rows. A transaction can encounter other locks, so production callers still need bounded retries.
+:::
+::::
+
+::::complete-implementation{id="build-isolation-locking-deadlocks-deadlock-ordering-lab-mjs" file="deadlock-ordering-lab.mjs" title="deadlock-ordering-lab.mjs" assembled="true"}
 ```js
 class RowLockManager {
   constructor() {
@@ -233,7 +364,6 @@ class RowLockManager {
     }
     return false;
   }
-
   acquire(txId, rowId) {
     const currentOwner = this.owners.get(rowId);
     if (!currentOwner || currentOwner === txId) {
@@ -250,7 +380,6 @@ class RowLockManager {
     }
     return 'WAITING';
   }
-
   releaseAll(txId) {
     for (const [rowId, owner] of this.owners.entries()) {
       if (owner === txId) this.owners.delete(rowId);
@@ -258,7 +387,6 @@ class RowLockManager {
     this.waitingFor.delete(txId);
   }
 }
-
 console.log('--- Case 1: Inconsistent Lock Order (A->B vs B->A) ---');
 const mgr1 = new RowLockManager();
 console.log('Tx1 lock doc_A:', mgr1.acquire('Tx1', 'doc_A'));
@@ -269,7 +397,6 @@ try {
 } catch (err) {
   console.log(`SQLSTATE ${err.code}: ${err.message}`);
 }
-
 console.log('\n--- Case 2: Canonical Sorted Lock Order (A->B for both) ---');
 const mgr2 = new RowLockManager();
 const tx1Targets = ['doc_B', 'doc_A'].sort();
@@ -287,6 +414,7 @@ console.log('Tx2 lock second:', mgr2.acquire('Tx2', tx2Targets[1]));
 mgr2.releaseAll('Tx2');
 console.log('Tx2 committed cleanly with zero deadlock.');
 ```
+::::
 
 ### Expected Output
 

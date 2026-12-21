@@ -152,6 +152,173 @@ Let's run a standalone Node.js 24 experiment implementing a lazy-refill **Token 
 **Filename:** `rate-limit-lab.mjs`
 **Dependencies:** Node.js 24 built-ins only (`node:assert/strict`)
 
+**Assembly guide for `rate-limit-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Compute an allowance on demand from the caller’s previous timestamp.**
+
+```js part=build-rate-limiting-secrets-config-rate-limit-lab-mjs
+import assert from 'node:assert/strict';
+
+class TokenBucketLimiter {
+  constructor({ capacity, refillPerSecond }) {
+    this.capacity = capacity;
+    this.refillPerSecond = refillPerSecond;
+    this.buckets = new Map();
+  }
+
+  consume(key, cost = 1, nowMs = Date.now()) {
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = { tokens: this.capacity, lastRefillMs: nowMs };
+      this.buckets.set(key, bucket);
+    }
+
+    // Lazy refill based on elapsed wall-clock time
+    const elapsedSec = Math.max(0, (nowMs - bucket.lastRefillMs) / 1000);
+    bucket.tokens = Math.min(this.capacity, bucket.tokens + elapsedSec * this.refillPerSecond);
+    bucket.lastRefillMs = nowMs;
+
+    if (bucket.tokens >= cost) {
+      bucket.tokens -= cost;
+      return {
+        allowed: true,
+        remaining: Math.floor(bucket.tokens),
+        retryAfterSec: 0,
+      };
+    }
+```
+
+Elapsed time buys fractional tokens up to capacity. Check that an idle caller cannot accumulate an unlimited burst. The in-memory map needs eviction if keys are unbounded.
+
+**2 · Translate the deficit into a retry interval and define a separate active-work limit.**
+
+```js part=build-rate-limiting-secrets-config-rate-limit-lab-mjs
+    const deficit = cost - bucket.tokens;
+    const retryAfterSec = Math.ceil(deficit / this.refillPerSecond);
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSec,
+    };
+  }
+}
+
+class ConcurrencyGuard {
+  constructor(maxConcurrent) {
+    this.maxConcurrent = maxConcurrent;
+    this.active = 0;
+  }
+```
+
+Round the wait up so the caller does not retry prematurely. The arithmetic assumes a positive rate and costs within capacity. A full bucket says nothing about unfinished operations.
+
+::::exercise{id="build-rate-limiting-secrets-config-rate-limit-lab-mjs-3" type="your-turn" title="Protect a scarce slot through asynchronous completion"}
+
+Continue `rate-limit-lab.mjs` at the current insertion point. Implement async run(task) in ConcurrencyGuard. Reject with an Error carrying status 429 when full. Otherwise hold one slot until settlement, returning the result or propagating failure. Close the class.
+
+:::hint
+Increment active before invoking task. Synchronous throws also need cleanup.
+:::
+
+:::hint
+Use return await inside try with a decrement in finally. Returning an unawaited promise releases prematurely.
+:::
+
+:::solution
+```js part=build-rate-limiting-secrets-config-rate-limit-lab-mjs
+  async run(task) {
+    if (this.active >= this.maxConcurrent) {
+      const err = new Error('Too many concurrent expensive operations');
+      err.status = 429;
+      throw err;
+    }
+    this.active++;
+    try {
+      return await task();
+    } finally {
+      this.active--;
+    }
+  }
+}
+```
+
+Run the five-task burst below and inspect how many succeed. Add a rejecting task, then verify the next invocation can use its slot. Releasing during promise creation would let too many operations run.
+:::
+::::
+
+**4 · Spend three units from one new caller at a fixed timestamp.**
+
+```js part=build-rate-limiting-secrets-config-rate-limit-lab-mjs
+// --- Part 1: Verify Token Bucket burst + refill math deterministically ---
+const limiter = new TokenBucketLimiter({ capacity: 3, refillPerSecond: 1 });
+const t0 = 1_700_000_000_000;
+
+// Burst of 3 immediate requests succeeds
+assert.equal(limiter.consume('ip:203.0.113.10', 1, t0).allowed, true);
+assert.equal(limiter.consume('ip:203.0.113.10', 1, t0).allowed, true);
+assert.equal(limiter.consume('ip:203.0.113.10', 1, t0).allowed, true);
+```
+
+A fixed time removes scheduler noise. Check that each request sees a different remaining balance even though no refill occurs between them.
+
+::::exercise{id="build-rate-limiting-secrets-config-rate-limit-lab-mjs-5" type="predict-output" title="Predict the next refill"}
+
+Continue `rate-limit-lab.mjs` at the current insertion point. At t0 spend one more unit for ip:203.0.113.10. Predict allowed and retryAfterSec. Check a separate caller at t0 and retry the original caller at t0 plus 1000 ms.
+
+:::hint
+The refill rate is one per second. The second key has its own state.
+:::
+
+:::hint
+Call consume with a cost of one and pass the timestamp explicitly. Assert each returned allowed flag.
+:::
+
+:::solution
+```js part=build-rate-limiting-secrets-config-rate-limit-lab-mjs
+// 4th request at t0 is rejected with Retry-After: 1s
+const fourth = limiter.consume('ip:203.0.113.10', 1, t0);
+assert.equal(fourth.allowed, false);
+assert.equal(fourth.retryAfterSec, 1);
+console.log('4th burst request rejected:', fourth);
+
+// Different caller has an isolated bucket
+assert.equal(limiter.consume('ip:198.51.100.22', 1, t0).allowed, true);
+console.log('Separate IP bucket unaffected by attacker burst.');
+
+// After 1,000 ms, 1 token has refilled
+const afterOneSec = limiter.consume('ip:203.0.113.10', 1, t0 + 1000);
+assert.equal(afterOneSec.allowed, true);
+console.log('Request after 1s refill allowed:', afterOneSec);
+```
+
+The fourth burst attempt fails with a one-second delay. The other key succeeds immediately. A second later the original caller has one unit. A shared bucket would incorrectly deny the second caller too.
+:::
+::::
+
+**6 · Measure concurrent admission with outcomes collected independently.**
+
+```js part=build-rate-limiting-secrets-config-rate-limit-lab-mjs
+// --- Part 2: Verify Concurrency Cap protects memory-heavy scrypt ---
+const scryptGuard = new ConcurrencyGuard(2);
+const fakeScrypt = () => new Promise((resolve) => setTimeout(() => resolve('derived-key'), 40));
+
+// Fire 5 simultaneous login requests; only 2 may run concurrently, 3 must shed immediately with 429
+const results = await Promise.allSettled(
+  Array.from({ length: 5 }, () => scryptGuard.run(fakeScrypt))
+);
+
+const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+const rejected429 = results.filter((r) => r.status === 'rejected' && r.reason.status === 429).length;
+
+assert.equal(succeeded, 2);
+assert.equal(rejected429, 3);
+assert.equal(scryptGuard.active, 0); // No leaked slots!
+console.log(`Concurrency test: ${succeeded} allowed, ${rejected429} shed with 429, active after=${scryptGuard.active}`);
+```
+
+Settling every task preserves both successes and failures for inspection. Compare the count with maxConcurrent. A fixed limit bounds simultaneous work but cannot guarantee fairness among callers.
+
+::::complete-implementation{id="build-rate-limiting-secrets-config-rate-limit-lab-mjs" file="rate-limit-lab.mjs" title="rate-limit-lab.mjs" assembled="true"}
 ```js
 import assert from 'node:assert/strict';
 
@@ -182,7 +349,6 @@ class TokenBucketLimiter {
         retryAfterSec: 0,
       };
     }
-
     const deficit = cost - bucket.tokens;
     const retryAfterSec = Math.ceil(deficit / this.refillPerSecond);
     return {
@@ -198,7 +364,6 @@ class ConcurrencyGuard {
     this.maxConcurrent = maxConcurrent;
     this.active = 0;
   }
-
   async run(task) {
     if (this.active >= this.maxConcurrent) {
       const err = new Error('Too many concurrent expensive operations');
@@ -213,7 +378,6 @@ class ConcurrencyGuard {
     }
   }
 }
-
 // --- Part 1: Verify Token Bucket burst + refill math deterministically ---
 const limiter = new TokenBucketLimiter({ capacity: 3, refillPerSecond: 1 });
 const t0 = 1_700_000_000_000;
@@ -222,7 +386,6 @@ const t0 = 1_700_000_000_000;
 assert.equal(limiter.consume('ip:203.0.113.10', 1, t0).allowed, true);
 assert.equal(limiter.consume('ip:203.0.113.10', 1, t0).allowed, true);
 assert.equal(limiter.consume('ip:203.0.113.10', 1, t0).allowed, true);
-
 // 4th request at t0 is rejected with Retry-After: 1s
 const fourth = limiter.consume('ip:203.0.113.10', 1, t0);
 assert.equal(fourth.allowed, false);
@@ -237,7 +400,6 @@ console.log('Separate IP bucket unaffected by attacker burst.');
 const afterOneSec = limiter.consume('ip:203.0.113.10', 1, t0 + 1000);
 assert.equal(afterOneSec.allowed, true);
 console.log('Request after 1s refill allowed:', afterOneSec);
-
 // --- Part 2: Verify Concurrency Cap protects memory-heavy scrypt ---
 const scryptGuard = new ConcurrencyGuard(2);
 const fakeScrypt = () => new Promise((resolve) => setTimeout(() => resolve('derived-key'), 40));
@@ -255,6 +417,7 @@ assert.equal(rejected429, 3);
 assert.equal(scryptGuard.active, 0); // No leaked slots!
 console.log(`Concurrency test: ${succeeded} allowed, ${rejected429} shed with 429, active after=${scryptGuard.active}`);
 ```
+::::
 
 **Command:**
 

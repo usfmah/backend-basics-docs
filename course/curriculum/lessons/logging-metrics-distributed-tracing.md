@@ -199,6 +199,269 @@ Let's build a complete, runnable Node.js 24 HTTP server that demonstrates:
 
 Save this file as `observability-lab.mjs` (requires **Node.js 24 built-ins only**):
 
+**Build `logging-metrics-distributed-tracing-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · observability-lab.mjs.** Add this immediately after the preceding part in `logging-metrics-distributed-tracing-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-logging-metrics-distributed-tracing-0202
+// observability-lab.mjs
+// Run with: node observability-lab.mjs
+import http from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const requestContext = new AsyncLocalStorage();
+const SAFE_ID = /^[A-Za-z0-9._-]{1,64}$/;
+const SENSITIVE_KEY = /pass|secret|token|authorization|cookie/i;
+
+function redact(value) {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(redact);
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = SENSITIVE_KEY.test(k) ? '[REDACTED]' : redact(v);
+  }
+  return out;
+}
+
+```
+
+**Check this part.** Run with: node observability-lab.mjs import http from 'node:http'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-logging-metrics-distributed-tracing-0202-practice-1" type="testing-challenge" title="Verify the failure boundary in logging-metrics-distributed-tracing-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `logging-metrics-distributed-tracing-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · function log(level, event, fields = {}) {.** Add this immediately after the preceding part in `logging-metrics-distributed-tracing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-logging-metrics-distributed-tracing-0202
+function log(level, event, fields = {}) {
+  const store = requestContext.getStore();
+  const record = {
+    timestamp: new Date().toISOString(),
+    level,
+    event,
+    requestId: store?.requestId ?? null,
+    ...redact(fields),
+  };
+  console.log(JSON.stringify(record));
+}
+
+// --- Lightweight Prometheus RED Metrics Registry ---
+const BUCKETS_SEC = [0.01, 0.05, 0.1, 0.25, 0.5, 1.0];
+const metrics = {
+  requests: new Map(), // key: "method|route|statusClass" -> count
+  durationBuckets: new Array(BUCKETS_SEC.length + 1).fill(0),
+  durationSumSec: 0,
+  durationCount: 0,
+};
+
+function recordHttpMetric(method, route, statusCode, durationMs) {
+  const statusClass = `${Math.floor(statusCode / 100)}xx`;
+  const key = `${method}|${route}|${statusClass}`;
+  metrics.requests.set(key, (metrics.requests.get(key) ?? 0) + 1);
+
+```
+
+**Check this part.** function log(level, event, fields = {}) { const store = requestContext.getStore(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · const sec = durationMs / 1000;.** Add this immediately after the preceding part in `logging-metrics-distributed-tracing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-logging-metrics-distributed-tracing-0202
+  const sec = durationMs / 1000;
+  metrics.durationSumSec += sec;
+  metrics.durationCount += 1;
+  for (let i = 0; i < BUCKETS_SEC.length; i++) {
+    if (sec <= BUCKETS_SEC[i]) metrics.durationBuckets[i]++;
+  }
+  metrics.durationBuckets[BUCKETS_SEC.length]++; // +Inf bucket
+}
+
+function renderPrometheusMetrics() {
+  const lines = [
+    '# HELP http_requests_total Total HTTP requests handled',
+    '# TYPE http_requests_total counter',
+  ];
+  for (const [key, count] of metrics.requests.entries()) {
+    const [method, route, statusClass] = key.split('|');
+    lines.push(
+      `http_requests_total{method="${method}",route="${route}",status_class="${statusClass}"} ${count}`,
+    );
+  }
+  lines.push(
+    '# HELP http_request_duration_seconds HTTP request latency histogram',
+    '# TYPE http_request_duration_seconds histogram',
+  );
+  for (let i = 0; i < BUCKETS_SEC.length; i++) {
+    lines.push(
+      `http_request_duration_seconds_bucket{le="${BUCKETS_SEC[i]}"} ${metrics.durationBuckets[i]}`,
+    );
+  }
+  lines.push(
+    `http_request_duration_seconds_bucket{le="+Inf"} ${metrics.durationBuckets[BUCKETS_SEC.length]}`,
+```
+
+**Check this part.** const sec = durationMs / 1000; metrics.durationSumSec += sec; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · `http_request_duration_seconds_sum ${metrics.durationSumSec.toFixed(6)}`,.** Add this immediately after the preceding part in `logging-metrics-distributed-tracing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-logging-metrics-distributed-tracing-0202
+    `http_request_duration_seconds_sum ${metrics.durationSumSec.toFixed(6)}`,
+    `http_request_duration_seconds_count ${metrics.durationCount}`,
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+// Simulated deep service call that NEVER receives requestId as a parameter
+async function queryDatabase(workspaceId, slowMs) {
+  await delay(slowMs);
+  log('info', 'db.query.executed', {
+    workspaceId,
+    slowMs,
+    // Demonstrate redaction even if sensitive metadata slips in
+    authorization: 'Bearer super-secret-session-token',
+  });
+  return { workspaceId, count: 17 };
+}
+
+const server = http.createServer((req, res) => {
+  const incomingId = req.headers['x-request-id'];
+  const requestId =
+    typeof incomingId === 'string' && SAFE_ID.test(incomingId)
+      ? incomingId
+      : randomUUID();
+
+  requestContext.run({ requestId }, async () => {
+    const start = performance.now();
+    res.setHeader('X-Request-ID', requestId);
+
+```
+
+**Check this part.** `http_request_duration_seconds_sum ${metrics.durationSumSec.toFixed(6)}`, `http_request_duration_seconds_count ${metrics.durationCount}`, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-logging-metrics-distributed-tracing-0202-practice-2" type="testing-challenge" title="Verify the failure boundary in logging-metrics-distributed-tracing-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `logging-metrics-distributed-tracing-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · const url = new URL(req.url ?? '/', 'http://127.0.0.1');.** Add this immediately after the preceding part in `logging-metrics-distributed-tracing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-logging-metrics-distributed-tracing-0202
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    let route = url.pathname;
+
+    try {
+      if (url.pathname === '/metrics') {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+        res.end(renderPrometheusMetrics());
+        return;
+      }
+
+      if (url.pathname === '/work') {
+        const slowMs = Number(url.searchParams.get('ms') ?? 15);
+        const workspaceId = url.searchParams.get('ws') ?? 'acme';
+        const data = await queryDatabase(workspaceId, slowMs);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ requestId, data }));
+      } else {
+        route = '/not-found';
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'Not Found' }));
+      }
+    } catch (err) {
+      res.statusCode = 500;
+      log('error', 'http.request.failed', { error: err.message });
+      res.end(JSON.stringify({ error: 'Internal Server Error' }));
+    } finally {
+      const durationMs = Number((performance.now() - start).toFixed(2));
+      if (url.pathname !== '/metrics') {
+        recordHttpMetric(req.method ?? 'GET', route, res.statusCode, durationMs);
+```
+
+**Check this part.** const url = new URL(req.url ?? '/', 'http://127.0.0.1'); let route = url.pathname; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · log('info', 'http.request.completed', {.** Add this immediately after the preceding part in `logging-metrics-distributed-tracing-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-logging-metrics-distributed-tracing-0202
+        log('info', 'http.request.completed', {
+          method: req.method,
+          route,
+          status: res.statusCode,
+          durationMs,
+        });
+      }
+    }
+  });
+});
+
+// Self-contained test driver
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const baseUrl = `http://127.0.0.1:${port}`;
+
+// Fire two overlapping concurrent requests with distinct X-Request-IDs
+const [r1, r2] = await Promise.all([
+  fetch(`${baseUrl}/work?ws=acme&ms=80`, { headers: { 'X-Request-ID': 'req-slow-1' } }),
+  fetch(`${baseUrl}/work?ws=beta&ms=15`, { headers: { 'X-Request-ID': 'req-fast-2' } }),
+]);
+await r1.json();
+await r2.json();
+
+// Scrape /metrics
+const metricsRes = await fetch(`${baseUrl}/metrics`);
+console.log('\n--- /metrics Prometheus Exposition ---');
+console.log(await metricsRes.text());
+
+server.close();
+```
+
+**Check this part.** log('info', 'http.request.completed', { Self-contained test driver Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-logging-metrics-distributed-tracing-0202" file="logging-metrics-distributed-tracing-lab.mjs" title="Complete logging-metrics-distributed-tracing-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // observability-lab.mjs
 // Run with: node observability-lab.mjs
@@ -369,7 +632,7 @@ console.log(await metricsRes.text());
 
 server.close();
 ```
-
+::::
 Run the experiment:
 
 ```bash

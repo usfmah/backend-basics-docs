@@ -8,7 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "validate": "node scripts/validate.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:guided": "node scripts/guided.mjs",
+    "test:guided:postgres": "node scripts/guided.mjs --postgres"
   },
   "dependencies": {
     "highlight.js": "^11.11.1",

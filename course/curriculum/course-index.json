@@ -74,7 +74,7 @@
       "courseLessonNumber": 1,
       "title": "What Backend Engineering Is and Client-Server Architecture",
       "mainSubject": "Understand the role of backend systems, trust boundaries, state ownership, and request-response communication.",
-      "estimatedMinutes": 45,
+      "estimatedMinutes": 60,
       "prerequisites": [],
       "relatedLessons": [
         "processes-threads-io"
@@ -99,7 +99,7 @@
       "courseLessonNumber": 2,
       "title": "Processes, Threads, and CPU-Bound vs I/O-Bound Work",
       "mainSubject": "Distinguish OS processes from threads, trace context switching, and predict how CPU-bound and I/O-bound workloads behave under concurrency.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 60,
       "prerequisites": [
         "what-is-backend"
       ],
@@ -126,7 +126,7 @@
       "courseLessonNumber": 3,
       "title": "Memory, Persistence, and How File Systems Work",
       "mainSubject": "Separate volatile process RAM from durable disk storage, understand page caches and fsync, and observe crash-consistency hazards.",
-      "estimatedMinutes": 50,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "processes-threads-io"
       ],
@@ -154,7 +154,7 @@
       "courseLessonNumber": 4,
       "title": "IP Addresses, Ports, Sockets, and DNS Resolution",
       "mainSubject": "Trace how hostnames resolve through DNS into IP addresses, how sockets bind to interfaces and ports, and how to diagnose connection failures.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "memory-persistence-filesystems"
       ],
@@ -210,7 +210,7 @@
       "courseLessonNumber": 6,
       "title": "HTTP, HTTPS, TLS, and the End-to-End Request Lifecycle",
       "mainSubject": "Dissect raw HTTP/1.1 messages, compare HTTP/1.1 through HTTP/3, trace the TLS 1.3 handshake, and follow a request from browser to server response.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "protocol-layers-tcp-udp"
       ],
@@ -238,7 +238,7 @@
       "courseLessonNumber": 7,
       "title": "Reverse Proxies, API Gateways, and Load Balancers",
       "mainSubject": "Explain L4 versus L7 proxying, TLS termination, forwarding headers, upstream connection pooling, and health-based traffic routing.",
-      "estimatedMinutes": 50,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "http-https-tls"
       ],
@@ -266,7 +266,7 @@
       "courseLessonNumber": 8,
       "title": "Building a Minimal HTTP Server Without a Framework",
       "mainSubject": "Implement a raw Node.js HTTP server using node:http, parse routes and JSON streams manually, inspect wire traffic with curl, and write automated HTTP assertions.",
-      "estimatedMinutes": 75,
+      "estimatedMinutes": 95,
       "prerequisites": [
         "proxies-load-balancers"
       ],
@@ -294,7 +294,7 @@
       "courseLessonNumber": 9,
       "title": "JavaScript and TypeScript Transition Guide for Programmers",
       "mainSubject": "Bridge from Java, C++, Python, or C# to modern JavaScript and TypeScript: structural typing, closures, prototypes, strict compiler options, and type erasure.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 70,
       "prerequisites": [
         "minimal-http-server"
       ],
@@ -321,7 +321,7 @@
       "courseLessonNumber": 10,
       "title": "Node.js Internals, V8, libuv, and the Event Loop",
       "mainSubject": "Explain how V8, libuv, the event loop phases, microtask queues, and the thread pool execute concurrent I/O on a single JavaScript thread.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "js-ts-for-programmers"
       ],
@@ -348,7 +348,7 @@
       "courseLessonNumber": 11,
       "title": "Asynchronous I/O, Promises, and Error Propagation",
       "mainSubject": "Master Promise states, async/await execution order, concurrent Promise combinators, AbortSignal cancellation, and unhandled rejection hazards.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "nodejs-runtime-event-loop"
       ],
@@ -376,7 +376,7 @@
       "courseLessonNumber": 12,
       "title": "ESM Modules, Package Management, Buffers, and Streams",
       "mainSubject": "Configure NodeNext ESM modules, understand npm lockfiles and semantic versioning, and introduce Buffers and streaming I/O fundamentals.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "async-io-promises-errors"
       ],
@@ -404,7 +404,7 @@
       "courseLessonNumber": 13,
       "title": "Why Backend Frameworks Exist and NestJS Architecture",
       "mainSubject": "Evaluate what HTTP frameworks standardize, understand TypeScript decorators and reflect-metadata, and map NestJS modules, controllers, and providers.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "modules-packages-streams"
       ],
@@ -432,7 +432,7 @@
       "courseLessonNumber": 14,
       "title": "Dependency Injection, Inversion of Control, and Providers",
       "mainSubject": "Build manual constructor injection from scratch, explain IoC containers, trace NestJS provider registration and scopes, and replace dependencies in tests.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "why-frameworks-nestjs-architecture"
       ],
@@ -460,7 +460,7 @@
       "courseLessonNumber": 15,
       "title": "Middleware, Pipes, Guards, Interceptors, and Exception Filters",
       "mainSubject": "Trace the exact NestJS execution pipeline from incoming socket to serialized response and assign cross-cutting concerns to the right layer.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "di-ioc-providers"
       ],
@@ -488,7 +488,7 @@
       "courseLessonNumber": 16,
       "title": "DocuFlow Milestone 1: Bootstrapping NestJS and Health Endpoints",
       "mainSubject": "Create the DocuFlow NestJS 12 ESM workspace from scratch, configure strict TypeScript and Vitest, bind locally, and implement and test the /health endpoint.",
-      "estimatedMinutes": 75,
+      "estimatedMinutes": 45,
       "prerequisites": [
         "nestjs-request-lifecycle"
       ],
@@ -517,7 +517,7 @@
       "courseLessonNumber": 17,
       "title": "DocuFlow Milestone 1: Modular Architecture and Test Harness",
       "mainSubject": "Structure DocuFlow into feature modules with injected services, build a reusable Supertest integration harness, and verify dependency replacement in tests.",
-      "estimatedMinutes": 75,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "docuflow-bootstrap-health"
       ],
@@ -545,7 +545,7 @@
       "courseLessonNumber": 18,
       "title": "HTTP Methods, Status Codes, and Wire Semantics",
       "mainSubject": "Apply exact RFC semantics for safe and idempotent methods, status code families (2xx, 3xx, 4xx, 5xx), and standard response headers.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 80,
       "prerequisites": [
         "docuflow-modular-architecture"
       ],
@@ -572,7 +572,7 @@
       "courseLessonNumber": 19,
       "title": "REST Architecture, Routing, and Resource Modeling",
       "mainSubject": "Design resource hierarchies, multi-tenant URL namespaces, collection vs singleton endpoints, and URL routing algorithms.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "http-methods-status-codes"
       ],
@@ -599,7 +599,7 @@
       "courseLessonNumber": 20,
       "title": "Serialization, Deserialization, DTOs, and Runtime Validation",
       "mainSubject": "Prevent mass-assignment and type-confusion bugs by separating wire DTOs from domain models and validating untrusted JSON at runtime.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "rest-routing-resources"
       ],
@@ -627,7 +627,7 @@
       "courseLessonNumber": 21,
       "title": "Controllers, Services, Repositories, and Exception Handling",
       "mainSubject": "Enforce strict boundaries between HTTP transport, business rules, and storage adapters, and map domain errors to consistent HTTP error envelopes.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "serialization-validation-dtos"
       ],
@@ -740,7 +740,7 @@
       "courseLessonNumber": 25,
       "title": "DocuFlow Milestone 2: Pagination, Filtering, ETags, and Idempotency",
       "mainSubject": "Add validated pagination and status filtering, SHA-256 ETags with 304 Not Modified revalidation, Idempotency-Key support on creation, and full contract tests.",
-      "estimatedMinutes": 85,
+      "estimatedMinutes": 75,
       "prerequisites": [
         "docuflow-documents-crud"
       ],
@@ -768,7 +768,7 @@
       "courseLessonNumber": 26,
       "title": "Why Databases Exist, the Relational Model, and SQL Foundations",
       "mainSubject": "Understand why flat files fail under concurrent reads and writes, master relational tuples, keys, joins, aggregations, and parameterized SQL queries.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 70,
       "prerequisites": [
         "docuflow-pagination-etags-tests"
       ],
@@ -795,7 +795,7 @@
       "courseLessonNumber": 27,
       "title": "Relationships, Integrity Constraints, and Normalization",
       "mainSubject": "Model one-to-many and many-to-many relationships, enforce invariants with CHECK/UNIQUE/FOREIGN KEY constraints, and balance normalization with read patterns.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 70,
       "prerequisites": [
         "why-databases-relational-model"
       ],
@@ -822,7 +822,7 @@
       "courseLessonNumber": 28,
       "title": "Database Storage Engines, WAL, and B-Tree Indexes",
       "mainSubject": "Explore 8 KB heap pages, the buffer pool, Write-Ahead Logging for crash recovery, and how B-tree indexes turn O(N) table scans into O(log N) lookups.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "constraints-relationships-normalization"
       ],
@@ -850,7 +850,7 @@
       "courseLessonNumber": 29,
       "title": "Query Execution, Cost Estimation, and EXPLAIN ANALYZE",
       "mainSubject": "Read PostgreSQL execution plans, compare Seq Scan, Index Scan, Bitmap Scan, and Index-Only Scan, and diagnose composite index column ordering.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "storage-pages-wal-btrees"
       ],
@@ -878,7 +878,7 @@
       "courseLessonNumber": 30,
       "title": "Transactions, ACID Guarantees, and MVCC Internals",
       "mainSubject": "Trace Atomicity, Consistency, Isolation, and Durability, and explain how PostgreSQL Multi-Version Concurrency Control lets readers and writers run without blocking each other.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "query-execution-explain-plans"
       ],
@@ -906,7 +906,7 @@
       "courseLessonNumber": 31,
       "title": "Isolation Levels, Concurrency Anomalies, Locks, and Deadlocks",
       "mainSubject": "Reproduce dirty reads, non-repeatable reads, phantoms, and write skew; compare Read Committed, Repeatable Read, and Serializable; apply row locks and avoid deadlocks.",
-      "estimatedMinutes": 70,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "transactions-acid-mvcc"
       ],
@@ -934,7 +934,7 @@
       "courseLessonNumber": 32,
       "title": "Connection Pooling, Schema Migrations, and Advisory Locks",
       "mainSubject": "Size PostgreSQL connection pools safely, prevent transaction leakage across pooled sessions, and write idempotent, advisory-locked forward SQL migrations.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "isolation-locking-deadlocks"
       ],
@@ -962,7 +962,7 @@
       "courseLessonNumber": 33,
       "title": "Repository Abstractions: Raw SQL (pg) vs TypeORM Trade-Offs",
       "mainSubject": "Compare hand-written parameterized SQL against TypeORM entities, repositories, and query builders across type safety, N+1 queries, migrations, and SQL transparency.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "connection-pooling-migrations"
       ],
@@ -990,7 +990,7 @@
       "courseLessonNumber": 34,
       "title": "DocuFlow Milestone 3: PostgreSQL Schema, Migrations, and Pooled Repository",
       "mainSubject": "Stand up PostgreSQL 17 with Docker Compose, build the advisory-locked SQL migration runner, and replace DocuFlow's in-memory store with a pooled parameterized SQL repository.",
-      "estimatedMinutes": 95,
+      "estimatedMinutes": 70,
       "prerequisites": [
         "raw-sql-vs-orm-typeorm"
       ],
@@ -1019,7 +1019,7 @@
       "courseLessonNumber": 35,
       "title": "DocuFlow Milestone 3: Concurrency-Safe Writes, TypeORM Comparison, and Query Tuning",
       "mainSubject": "Implement transaction helpers, prove concurrent duplicate title serialization (201 vs 409), build a parallel TypeORM repository adapter for comparison, and verify EXPLAIN plans.",
-      "estimatedMinutes": 90,
+      "estimatedMinutes": 75,
       "prerequisites": [
         "docuflow-postgres-schema-migrations"
       ],
@@ -1047,7 +1047,7 @@
       "courseLessonNumber": 36,
       "title": "Identity, Trust, Password Hashing, and Salts",
       "mainSubject": "Separate authentication from authorization, explain why fast hashes fail for passwords, and implement memory-hard scrypt/Argon2 hashing with per-user salts and constant-time comparison.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 75,
       "prerequisites": [
         "docuflow-transactions-typeorm-tuning"
       ],
@@ -1074,7 +1074,7 @@
       "courseLessonNumber": 37,
       "title": "Stateful Sessions, Cookies, and Opaque Bearer Tokens",
       "mainSubject": "Design server-side revocable sessions, store only cryptographic token digests, configure HttpOnly/Secure/SameSite cookies, and compare cookie vs Bearer transport.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "identity-passwords-hashing"
       ],
@@ -1101,7 +1101,7 @@
       "courseLessonNumber": 38,
       "title": "JWTs, Access and Refresh Tokens, and API Keys",
       "mainSubject": "Inspect JWT header/payload/signature internals, analyze revocation and algorithm-confusion pitfalls, design refresh token rotation, and build prefix-indexed API keys.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 70,
       "prerequisites": [
         "sessions-cookies-bearer-tokens"
       ],
@@ -1129,7 +1129,7 @@
       "courseLessonNumber": 39,
       "title": "OAuth 2.0 and OpenID Connect from First Principles",
       "mainSubject": "Trace the Authorization Code flow with PKCE, distinguish delegated authorization (OAuth 2.0) from federated identity (OIDC ID tokens), and avoid state/redirect vulnerabilities.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "jwt-refresh-api-keys"
       ],
@@ -1157,7 +1157,7 @@
       "courseLessonNumber": 40,
       "title": "RBAC, Multi-Tenancy Models, and Tenant Isolation Boundaries",
       "mainSubject": "Compare shared-table, schema-per-tenant, and database-per-tenant isolation, design workspace role models, and prevent IDOR and cross-tenant data leaks.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "oauth2-oidc-fundamentals"
       ],
@@ -1185,7 +1185,7 @@
       "courseLessonNumber": 41,
       "title": "CORS, CSRF, XSS, SQL Injection, and OWASP Defenses",
       "mainSubject": "Trace exact exploit mechanics for CORS misconfiguration, CSRF, stored/reflected XSS, and SQL injection, and apply layered HTTP security headers and parameterized defenses.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "rbac-multitenancy-isolation"
       ],
@@ -1213,7 +1213,7 @@
       "courseLessonNumber": 42,
       "title": "Rate Limiting, Secure Configuration, and Secrets Management",
       "mainSubject": "Implement token-bucket and sliding-window rate limiters, bound expensive auth concurrency, and separate secrets from source control with rotation-ready configuration.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "web-security-cors-csrf-xss-injection"
       ],
@@ -1241,7 +1241,7 @@
       "courseLessonNumber": 43,
       "title": "DocuFlow Milestone 4: Users, Password Hashing, and Revocable Sessions",
       "mainSubject": "Add the identity migration, implement scrypt password hashing with timing-safe verification, build POST/DELETE /api/v1/sessions with rate limiting, and test revocation.",
-      "estimatedMinutes": 90,
+      "estimatedMinutes": 95,
       "prerequisites": [
         "rate-limiting-secrets-config"
       ],
@@ -1270,7 +1270,7 @@
       "courseLessonNumber": 44,
       "title": "DocuFlow Milestone 4: Workspace RBAC, Tenant Isolation, and Security Tests",
       "mainSubject": "Implement WorkspaceAccessGuard enforcing live membership and reader/writer/admin roles, audit all SQL queries for tenant scoping, and write cross-tenant isolation tests.",
-      "estimatedMinutes": 90,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "docuflow-auth-sessions"
       ],
@@ -1298,7 +1298,7 @@
       "courseLessonNumber": 45,
       "title": "Binary Data, Character Encodings, Buffers, and Magic Bytes",
       "mainSubject": "Manipulate raw bytes with Node.js Buffers, diagnose UTF-8 multibyte boundary corruption, compare Base64 overhead, and validate files by magic bytes rather than filenames.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 60,
       "prerequisites": [
         "docuflow-rbac-tenant-isolation"
       ],
@@ -1352,7 +1352,7 @@
       "courseLessonNumber": 47,
       "title": "Local Disk Limitations, Object Storage, and S3-Compatible APIs",
       "mainSubject": "Explain why local disks break horizontal scaling and container restarts, model immutable object keys in private S3 buckets, and trace S3 request signing (SigV4).",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "streams-backpressure-multipart"
       ],
@@ -1436,7 +1436,7 @@
       "courseLessonNumber": 50,
       "title": "DocuFlow Milestone 5: Private S3 Storage, Presigned Uploads, and PDF/Text Validation",
       "mainSubject": "Connect DocuFlow to an S3-compatible bucket, generate tenant-scoped object keys, support both presigned direct uploads and verified PDF/text uploads with magic-byte and UTF-8 checks.",
-      "estimatedMinutes": 95,
+      "estimatedMinutes": 145,
       "prerequisites": [
         "integrity-quotas-cleanup"
       ],
@@ -1465,7 +1465,7 @@
       "courseLessonNumber": 51,
       "title": "DocuFlow Milestone 5: Integrity Verification, Quotas, Secure Downloads, and Cleanup",
       "mainSubject": "Implement atomic PostgreSQL quota accounting, SHA-256 verification on upload finalization, authorized 60-second presigned downloads with Content-Disposition: attachment, and orphan cleanup.",
-      "estimatedMinutes": 90,
+      "estimatedMinutes": 125,
       "prerequisites": [
         "docuflow-s3-presigned-uploads"
       ],
@@ -1493,7 +1493,7 @@
       "courseLessonNumber": 52,
       "title": "Synchronous vs Asynchronous Workloads, Queues, and Message Brokers",
       "mainSubject": "Decide when work must leave the HTTP request cycle, model producers, queues, and consumers, and compare in-process tasks, DB queues, Redis queues, and dedicated brokers.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 60,
       "prerequisites": [
         "docuflow-quotas-downloads-cleanup"
       ],
@@ -1520,7 +1520,7 @@
       "courseLessonNumber": 53,
       "title": "Delivery Guarantees, Acknowledgments, Backoff, Idempotency, and DLQs",
       "mainSubject": "Distinguish at-most-once, at-least-once, and effectively-once processing, design idempotent consumers, apply exponential backoff with jitter, and quarantine poison pills in a DLQ.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 60,
       "prerequisites": [
         "sync-vs-async-queues-brokers"
       ],
@@ -1547,7 +1547,7 @@
       "courseLessonNumber": 54,
       "title": "PostgreSQL Job Queues, Leases, Fencing, and Transactional Outbox",
       "mainSubject": "Eliminate dual-write bugs using the transactional outbox pattern, claim jobs concurrently with FOR UPDATE SKIP LOCKED, and prevent stale workers from corrupting state with fencing tokens.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 60,
       "prerequisites": [
         "delivery-guarantees-retries-dlq"
       ],
@@ -1575,7 +1575,7 @@
       "courseLessonNumber": 55,
       "title": "Redis-Backed Queues, BullMQ Internals, Concurrency, and Crash Recovery",
       "mainSubject": "Trace how BullMQ uses Redis lists, sorted sets, and Lua scripts for atomic job state transitions, stalled-job detection, worker concurrency, and sandboxed processors.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "postgres-queues-transactional-outbox"
       ],
@@ -1603,7 +1603,7 @@
       "courseLessonNumber": 56,
       "title": "Document Parsing, PDF Text Extraction, and CPU-Safe Ingestion",
       "mainSubject": "Understand PDF internal object/stream structure, extract text and metadata safely with timeouts and memory bounds, and prevent CPU-heavy parsing from starving the event loop.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "redis-queues-bullmq-architecture"
       ],
@@ -1631,7 +1631,7 @@
       "courseLessonNumber": 57,
       "title": "DocuFlow Milestone 6: Durable Job Scheduling, Leasing, and Crash Recovery",
       "mainSubject": "Add the processing pipeline migration, implement atomic FOR UPDATE SKIP LOCKED job leasing with attempt fencing and lease expiry recovery, and test competing workers.",
-      "estimatedMinutes": 95,
+      "estimatedMinutes": 100,
       "prerequisites": [
         "pdf-text-extraction-ingestion"
       ],
@@ -1660,7 +1660,7 @@
       "courseLessonNumber": 58,
       "title": "DocuFlow Milestone 6: Real PDF and Text Extraction, Retries, and DLQ Handling",
       "mainSubject": "Wire real PDF and UTF-8 text extraction into the ingestion worker, record extracted content and page metadata, apply exponential backoff on transient failures, and route poison jobs to dead_letter_jobs.",
-      "estimatedMinutes": 95,
+      "estimatedMinutes": 135,
       "prerequisites": [
         "docuflow-job-leasing-workers"
       ],
@@ -1689,7 +1689,7 @@
       "courseLessonNumber": 59,
       "title": "Standalone Lab: Building a BullMQ Document Worker and Comparing Queue Architectures",
       "mainSubject": "Build a complete standalone Redis + BullMQ producer/worker pipeline with retries, stalled-job recovery, and concurrency controls, and compare operational trade-offs against PostgreSQL queues.",
-      "estimatedMinutes": 80,
+      "estimatedMinutes": 75,
       "prerequisites": [
         "docuflow-pdf-extraction-pipeline"
       ],
@@ -1717,7 +1717,7 @@
       "courseLessonNumber": 60,
       "title": "Caching Fundamentals, Cache-Aside, TTL, Eviction, and Invalidation",
       "mainSubject": "Analyze cache-aside, read-through, write-through, and write-behind patterns, eviction policies (LRU/LFU), TTL selection, and why cache invalidation is subtle under concurrency.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 70,
       "prerequisites": [
         "lab-bullmq-worker-comparison"
       ],
@@ -1771,7 +1771,7 @@
       "courseLessonNumber": 62,
       "title": "Full-Text Search, Tokenization, Inverted Indexes, and BM25 Ranking",
       "mainSubject": "Explain why SQL LIKE '%term%' forces full table scans, build an inverted index from scratch in Node.js, trace lexing/stemming/stop-words, and compute TF-IDF and BM25 relevance scores.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "cache-stampedes-consistency-redis"
       ],
@@ -1799,7 +1799,7 @@
       "courseLessonNumber": 63,
       "title": "PostgreSQL Full-Text Search vs Elasticsearch and Indexing Pipelines",
       "mainSubject": "Compare PostgreSQL tsvector/GIN indexes against Elasticsearch shards, analyzers, and near-real-time refresh cycles, and design reliable outbox-driven search synchronization.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 45,
       "prerequisites": [
         "full-text-search-inverted-indexes"
       ],
@@ -1827,7 +1827,7 @@
       "courseLessonNumber": 64,
       "title": "DocuFlow Milestone 7: Tenant-Scoped Full-Text Search and GIN Indexes",
       "mainSubject": "Add a generated tsvector column and GIN index, implement ranked tenant-scoped phrase search with websearch_to_tsquery, snippets, and pagination, and verify cross-tenant search isolation.",
-      "estimatedMinutes": 85,
+      "estimatedMinutes": 90,
       "prerequisites": [
         "postgres-fts-vs-elasticsearch"
       ],
@@ -1856,7 +1856,7 @@
       "courseLessonNumber": 65,
       "title": "DocuFlow Milestone 7: Redis Caching, Invalidation, and Fail-Open Degradation",
       "mainSubject": "Add Redis to DocuFlow, cache tenant-scoped dashboard counts with bounded TTLs and explicit invalidation hooks, prevent cross-tenant key collisions, and test graceful degradation when Redis is down.",
-      "estimatedMinutes": 85,
+      "estimatedMinutes": 105,
       "prerequisites": [
         "docuflow-postgres-search"
       ],
@@ -1885,7 +1885,7 @@
       "courseLessonNumber": 66,
       "title": "Standalone Lab: Dedicated Elasticsearch Search and Outbox Sync Pipeline",
       "mainSubject": "Implement a standalone Elasticsearch index mapping, tenant-filtered BM25 query service, and outbox synchronization worker to see when and how a dedicated search engine extends PostgreSQL.",
-      "estimatedMinutes": 80,
+      "estimatedMinutes": 135,
       "prerequisites": [
         "docuflow-redis-caching"
       ],
@@ -1913,7 +1913,7 @@
       "courseLessonNumber": 67,
       "title": "Fault Tolerance, Error Classification, Timeouts, and Retry Storms",
       "mainSubject": "Classify transient vs permanent failures, configure layered timeouts across HTTP/DB/S3/Redis, calculate retry amplification, and use jittered backoff and retry budgets.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "lab-elasticsearch-indexing-pipeline"
       ],
@@ -1940,7 +1940,7 @@
       "courseLessonNumber": 68,
       "title": "Circuit Breakers, Bulkheads, Load Shedding, and Graceful Degradation",
       "mainSubject": "Build a working three-state circuit breaker in Node.js, isolate dependency pools with bulkheads, shed excess load early, and degrade non-critical features without dropping core writes.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "fault-tolerance-timeouts-retries"
       ],
@@ -1967,7 +1967,7 @@
       "courseLessonNumber": 69,
       "title": "Structured Logging, Request Correlation, Metrics, and Distributed Tracing",
       "mainSubject": "Propagate X-Request-ID with AsyncLocalStorage, emit safe structured JSON logs, collect RED/USE counters and latency histograms, and trace distributed spans with W3C Trace Context.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 60,
       "prerequisites": [
         "circuit-breakers-graceful-degradation"
       ],
@@ -2023,7 +2023,7 @@
       "courseLessonNumber": 71,
       "title": "Failure Reproduction and Automated Reliability Testing",
       "mainSubject": "Design fault-injection tests for slow dependencies, dropped connections, duplicate deliveries, and mid-transaction crashes so reliability guarantees are proven rather than assumed.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 65,
       "prerequisites": [
         "health-checks-shutdown-slos"
       ],
@@ -2051,7 +2051,7 @@
       "courseLessonNumber": 72,
       "title": "DocuFlow Milestone 8A: Structured Logs, Request IDs, Metrics, and Readiness Probes",
       "mainSubject": "Instrument DocuFlow with AsyncLocalStorage request correlation, structured JSON logging, RED metrics exposition, and separate /health/live and /health/ready endpoints.",
-      "estimatedMinutes": 85,
+      "estimatedMinutes": 130,
       "prerequisites": [
         "failure-reproduction-reliability-testing"
       ],
@@ -2080,7 +2080,7 @@
       "courseLessonNumber": 73,
       "title": "DocuFlow Milestone 8A: Graceful Shutdown, Timeouts, and Fail-Fast Configuration",
       "mainSubject": "Add strict startup environment validation, HTTP server and dependency timeouts, ordered SIGTERM shutdown draining HTTP, background workers, PostgreSQL, and Redis, and reliability tests.",
-      "estimatedMinutes": 85,
+      "estimatedMinutes": 135,
       "prerequisites": [
         "docuflow-observability-health"
       ],
@@ -2108,7 +2108,7 @@
       "courseLessonNumber": 74,
       "title": "Webhooks Architecture, HMAC Signatures, Replay Protection, and SSRF Defense",
       "mainSubject": "Design reliable outbound webhook delivery from a transactional outbox, sign payloads with HMAC-SHA256 and timestamps, block SSRF and open redirects, and support receiver deduplication.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 70,
       "prerequisites": [
         "docuflow-shutdown-config-resilience"
       ],
@@ -2162,7 +2162,7 @@
       "courseLessonNumber": 76,
       "title": "OpenAPI 3.1 Specifications, Contract Testing, and API Evolution",
       "mainSubject": "Author machine-readable OpenAPI 3.1 schemas covering routes, DTOs, error shapes, and auth schemes, validate responses against the contract, and manage backward-compatible evolution.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 80,
       "prerequisites": [
         "realtime-sse-websockets"
       ],
@@ -2190,7 +2190,7 @@
       "courseLessonNumber": 77,
       "title": "DocuFlow Milestone 8B: Live SSE Document Status and Signed Outbox Webhooks",
       "mainSubject": "Implement live-authorized SSE document status streaming and transactional-outbox webhook delivery with PostgreSQL triggers, HMAC-SHA256 signing, retries, and SSRF guards.",
-      "estimatedMinutes": 95,
+      "estimatedMinutes": 170,
       "prerequisites": [
         "openapi-contracts"
       ],
@@ -2219,7 +2219,7 @@
       "courseLessonNumber": 78,
       "title": "DocuFlow Milestone 8B: OpenAPI Contract and End-to-End Intake Verification",
       "mainSubject": "Author DocuFlow's OpenAPI 3.1 specification and run an automated end-to-end client verifying login, presigned PDF upload, ingestion, SSE status, search, signed download, and webhooks.",
-      "estimatedMinutes": 80,
+      "estimatedMinutes": 105,
       "prerequisites": [
         "docuflow-sse-webhooks"
       ],
@@ -2248,7 +2248,7 @@
       "courseLessonNumber": 79,
       "title": "Performance Measurement, Latency Percentiles, Profiling, and Load Testing",
       "mainSubject": "Distinguish throughput from tail latency (p50/p95/p99), avoid coordinated omission, profile CPU flamegraphs and heap allocations in Node.js, and design reproducible load tests.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "docuflow-openapi-integration-journey"
       ],
@@ -2276,7 +2276,7 @@
       "courseLessonNumber": 80,
       "title": "Concurrency, Parallelism, Horizontal Scaling, Load Balancing, and DB Replication",
       "mainSubject": "Eliminate sticky in-memory state for horizontal scaling, compare load balancing algorithms, configure PostgreSQL streaming replication, and handle read-after-write replication lag.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 60,
       "prerequisites": [
         "performance-profiling-load-testing"
       ],
@@ -2304,7 +2304,7 @@
       "courseLessonNumber": 81,
       "title": "Distributed Systems Fundamentals: Clocks, Consistency, CAP, and Consensus",
       "mainSubject": "Explain partial failure, clock skew, linearizability vs eventual consistency, CAP and PACELC trade-offs, and why Raft/Paxos consensus exists.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 55,
       "prerequisites": [
         "horizontal-scaling-replication"
       ],
@@ -2332,7 +2332,7 @@
       "courseLessonNumber": 82,
       "title": "System Architecture: Modular Monoliths and Microservices Trade-Offs",
       "mainSubject": "Evaluate operational overhead, distributed transactions, network latency, and team boundaries to decide when a modular monolith outperforms microservices.",
-      "estimatedMinutes": 55,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "distributed-systems-consistency"
       ],
@@ -2360,7 +2360,7 @@
       "courseLessonNumber": 83,
       "title": "DocuFlow Scaling Lab: Load Testing, Profiling, and Bottleneck Diagnosis",
       "mainSubject": "Write a concurrent Node.js load harness targeting DocuFlow's search, counts, and upload paths, measure p50/p95/p99 latency, and isolate connection-pool and event-loop limits.",
-      "estimatedMinutes": 80,
+      "estimatedMinutes": 90,
       "prerequisites": [
         "modular-monoliths-vs-microservices"
       ],
@@ -2388,7 +2388,7 @@
       "courseLessonNumber": 84,
       "title": "Linux Server Operations, Processes, Signals, Systemd, and Ports",
       "mainSubject": "Navigate Linux process trees, POSIX signals (SIGTERM/SIGINT/SIGKILL), file descriptors, ulimits, listening sockets, firewall basics, and systemd service supervision.",
-      "estimatedMinutes": 60,
+      "estimatedMinutes": 75,
       "prerequisites": [
         "docuflow-load-testing-bottlenecks"
       ],
@@ -2415,7 +2415,7 @@
       "courseLessonNumber": 85,
       "title": "Containers, Docker Layers, Multi-Stage Builds, and Container Networking",
       "mainSubject": "Demystify Linux namespaces and cgroups, optimize Dockerfile layer caching, build minimal non-root multi-stage Node.js images, and trace Docker Compose bridge networking and volumes.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "linux-processes-signals-networking"
       ],
@@ -2498,7 +2498,7 @@
       "courseLessonNumber": 88,
       "title": "Zero-Downtime Migrations, Backups, Rollbacks, and Incident Response",
       "mainSubject": "Apply expand-and-contract schema changes without table locks, distinguish logical pg_dump backups from WAL PITR, rehearse rollbacks, and run blameless postmortems.",
-      "estimatedMinutes": 65,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "reverse-proxies-dns-tls-production"
       ],
@@ -2526,7 +2526,7 @@
       "courseLessonNumber": 89,
       "title": "DocuFlow Milestone 9: Comprehensive Security, Concurrency, and Failure Tests",
       "mainSubject": "Consolidate DocuFlow's automated verification suite covering tenant isolation, concurrent writes, quota races, worker crash recovery, Redis outage degradation, and OpenAPI conformance.",
-      "estimatedMinutes": 90,
+      "estimatedMinutes": 115,
       "prerequisites": [
         "migrations-backups-rollbacks-incidents"
       ],
@@ -2555,7 +2555,7 @@
       "courseLessonNumber": 90,
       "title": "DocuFlow Milestone 9: Multi-Stage Dockerfile, Compose Stack, and CI/CD Pipeline",
       "mainSubject": "Package DocuFlow in a non-root multi-stage Docker image, wire a production-like Docker Compose stack with healthchecks, and configure a GitHub Actions release-gate workflow.",
-      "estimatedMinutes": 90,
+      "estimatedMinutes": 95,
       "prerequisites": [
         "docuflow-production-tests-hardening"
       ],
@@ -2584,7 +2584,7 @@
       "courseLessonNumber": 91,
       "title": "DocuFlow Milestone 10: Deploying DocuFlow to Production",
       "mainSubject": "Deploy your complete DocuFlow application to a real Linux host or cloud platform with managed PostgreSQL, private S3 object storage, DNS, automatic HTTPS, secrets, and safe migrations.",
-      "estimatedMinutes": 100,
+      "estimatedMinutes": 50,
       "prerequisites": [
         "docuflow-docker-compose-cicd"
       ],
@@ -2613,7 +2613,7 @@
       "courseLessonNumber": 92,
       "title": "DocuFlow Milestone 10: Backups, Restore Drills, Monitoring, and Rollbacks",
       "mainSubject": "Automate encrypted PostgreSQL backups, prove recoverability with a clean-database restore drill, configure external uptime alerts and dashboards, and execute a controlled release rollback.",
-      "estimatedMinutes": 90,
+      "estimatedMinutes": 85,
       "prerequisites": [
         "docuflow-production-deployment"
       ],

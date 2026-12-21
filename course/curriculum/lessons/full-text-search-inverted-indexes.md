@@ -209,6 +209,290 @@ Let's write a complete, dependency-free search engine in Node.js 24 implementing
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node mini-search-engine.mjs`
 
+**Build `full-text-search-inverted-indexes-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 7 · mini-search-engine.mjs.** Add this immediately after the preceding part in `full-text-search-inverted-indexes-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-full-text-search-inverted-indexes-0212
+// mini-search-engine.mjs
+// Run: node mini-search-engine.mjs
+
+const STOP_WORDS = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from',
+  'in', 'is', 'it', 'of', 'on', 'or', 'that', 'the', 'to', 'with',
+]);
+
+// Lightweight educational suffix stemmer (real engines use Snowball/Porter)
+function lightStem(word) {
+  if (word.length <= 3) return word;
+  return word
+    .replace(/(ingly|edly|ation|ments|ment|ing|ied|ies|ed|es|s)$/, (m) => {
+      if (m === 'ies' || m === 'ied') return 'y';
+      return '';
+    });
+}
+
+function analyze(text) {
+  const rawTokens = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .match(/[a-z0-9]+/g) ?? [];
+
+```
+
+**Check this part.** Run: node mini-search-engine.mjs const STOP_WORDS = new Set([ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-full-text-search-inverted-indexes-0212-practice-1" type="testing-challenge" title="Verify the failure boundary in full-text-search-inverted-indexes-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `full-text-search-inverted-indexes-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 7 · const tokens = [];.** Add this immediately after the preceding part in `full-text-search-inverted-indexes-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-full-text-search-inverted-indexes-0212
+  const tokens = [];
+  for (let pos = 0; pos < rawTokens.length; pos++) {
+    const raw = rawTokens[pos];
+    if (STOP_WORDS.has(raw)) continue;
+    const term = lightStem(raw);
+    if (term.length > 0) {
+      // Preserve original position so stop-words do not create false adjacencies
+      tokens.push({ term, pos });
+    }
+  }
+  return tokens;
+}
+
+class MiniSearchEngine {
+  constructor({ k1 = 1.2, b = 0.75, titleBoost = 2.5 } = {}) {
+    this.k1 = k1;
+    this.b = b;
+    this.titleBoost = titleBoost;
+    this.docs = new Map();       // docId -> { id, workspaceId, title, body, length }
+    this.postings = new Map();   // term -> Map<docId, { tf, titleTf, positions }>
+    this.totalLength = 0;
+  }
+
+  addDocument({ id, workspaceId, title, body }) {
+    const titleTokens = analyze(title);
+    const bodyTokens = analyze(body);
+    // Offset body positions so a title-end word cannot form a phrase with body-start word
+    const bodyOffset = titleTokens.length + 10;
+
+```
+
+**Check this part.** for (let pos = 0; pos < rawTokens.length; pos++) { const raw = rawTokens[pos]; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 7 · const length = titleTokens.length + bodyTokens.length;.** Add this immediately after the preceding part in `full-text-search-inverted-indexes-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-full-text-search-inverted-indexes-0212
+    const length = titleTokens.length + bodyTokens.length;
+    this.docs.set(id, { id, workspaceId, title, body, length });
+    this.totalLength += length;
+
+    const record = (term, pos, isTitle) => {
+      if (!this.postings.has(term)) this.postings.set(term, new Map());
+      const docMap = this.postings.get(term);
+      if (!docMap.has(id)) docMap.set(id, { tf: 0, titleTf: 0, positions: [] });
+      const posting = docMap.get(id);
+      posting.tf += 1;
+      if (isTitle) posting.titleTf += 1;
+      posting.positions.push(pos);
+    };
+
+    for (const { term, pos } of titleTokens) record(term, pos, true);
+    for (const { term, pos } of bodyTokens) record(term, pos + bodyOffset, false);
+  }
+
+  idf(term) {
+    const N = this.docs.size;
+    const df = this.postings.get(term)?.size ?? 0;
+    return Math.log((N - df + 0.5) / (df + 0.5) + 1);
+  }
+
+  searchBM25(workspaceId, query) {
+    const queryTerms = [...new Set(analyze(query).map((t) => t.term))];
+    if (queryTerms.length === 0) return [];
+
+    const avgdl = this.totalLength / Math.max(1, this.docs.size);
+    const scores = new Map(); // docId -> score
+
+```
+
+**Check this part.** const length = titleTokens.length + bodyTokens.length; this.docs.set(id, { id, workspaceId, title, body, length }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 7 · for (const term of queryTerms) {.** Add this immediately after the preceding part in `full-text-search-inverted-indexes-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-full-text-search-inverted-indexes-0212
+    for (const term of queryTerms) {
+      const docMap = this.postings.get(term);
+      if (!docMap) continue;
+      const idfScore = this.idf(term);
+
+      for (const [docId, posting] of docMap.entries()) {
+        const doc = this.docs.get(docId);
+        // Tenant isolation filter!
+        if (doc.workspaceId !== workspaceId) continue;
+
+        const weightedTf = (posting.tf - posting.titleTf) + posting.titleTf * this.titleBoost;
+        const denom = weightedTf + this.k1 * (1 - this.b + this.b * (doc.length / avgdl));
+        const termScore = idfScore * ((weightedTf * (this.k1 + 1)) / denom);
+        scores.set(docId, (scores.get(docId) ?? 0) + termScore);
+      }
+    }
+
+    return [...scores.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([docId, score]) => ({
+        id: docId,
+        title: this.docs.get(docId).title,
+        score: Number(score.toFixed(4)),
+      }));
+  }
+
+  searchExactPhrase(workspaceId, phrase) {
+    const tokens = analyze(phrase);
+    if (tokens.length === 0) return [];
+
+```
+
+**Check this part.** for (const term of queryTerms) { const docMap = this.postings.get(term); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-full-text-search-inverted-indexes-0212-practice-2" type="testing-challenge" title="Verify the failure boundary in full-text-search-inverted-indexes-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `full-text-search-inverted-indexes-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 7 · Compute relative offsets from the first token in the phrase.** Add this immediately after the preceding part in `full-text-search-inverted-indexes-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-full-text-search-inverted-indexes-0212
+    // Compute relative offsets from the first token in the phrase
+    const basePos = tokens[0].pos;
+    const firstMap = this.postings.get(tokens[0].term);
+    if (!firstMap) return [];
+
+    const matches = [];
+    for (const [docId, firstPosting] of firstMap.entries()) {
+      const doc = this.docs.get(docId);
+      if (doc.workspaceId !== workspaceId) continue;
+
+      // Candidate start positions in this document
+      let validStarts = firstPosting.positions;
+      for (let i = 1; i < tokens.length; i++) {
+        const expectedDelta = tokens[i].pos - basePos;
+        const nextPosting = this.postings.get(tokens[i].term)?.get(docId);
+        if (!nextPosting) {
+          validStarts = [];
+          break;
+        }
+        const nextSet = new Set(nextPosting.positions);
+        validStarts = validStarts.filter((p) => nextSet.has(p + expectedDelta));
+        if (validStarts.length === 0) break;
+      }
+
+```
+
+**Check this part.** Compute relative offsets from the first token in the phrase const basePos = tokens[0].pos; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 7 · if (validStarts.length > 0) {.** Add this immediately after the preceding part in `full-text-search-inverted-indexes-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-full-text-search-inverted-indexes-0212
+      if (validStarts.length > 0) {
+        matches.push({ id: docId, title: doc.title, positions: validStarts });
+      }
+    }
+    return matches;
+  }
+}
+
+// --- Seed a small multi-tenant corpus ---
+const engine = new MiniSearchEngine();
+
+engine.addDocument({
+  id: 'doc_1',
+  workspaceId: 'ws_acme',
+  title: 'Database Failover Incident Runbook',
+  body: 'When the primary PostgreSQL database fails, trigger failover immediately and log the incident timeline.',
+});
+engine.addDocument({
+  id: 'doc_2',
+  workspaceId: 'ws_acme',
+  title: 'Annual Engineering Handbook 2026',
+  body: 'This long handbook covers onboarding, laptops, vacation policy, office badges, travel expenses, code style, meetings, and briefly notes that an incident happened once during a database upgrade years ago.',
+});
+engine.addDocument({
+  id: 'doc_3',
+  workspaceId: 'ws_acme',
+  title: 'Incident Response Escalation Matrix',
+  body: 'Severity 1 incidents require immediate incident response from the on-call backend engineer.',
+});
+engine.addDocument({
+  id: 'doc_4',
+```
+
+**Check this part.** if (validStarts.length > 0) { matches.push({ id: docId, title: doc.title, positions: validStarts }); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 7 · workspaceId: 'ws_other',.** Add this immediately after the preceding part in `full-text-search-inverted-indexes-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-full-text-search-inverted-indexes-0212
+  workspaceId: 'ws_other',
+  title: 'Secret Database Failover Keys',
+  body: 'Confidential failover credentials belonging to another workspace.',
+});
+
+console.log('--- 1. BM25 Ranked Search: "database failovers" (ws_acme) ---');
+console.log(engine.searchBM25('ws_acme', 'database failovers'));
+
+console.log('\n--- 2. Exact Phrase Search: "incident response" (ws_acme) ---');
+console.log(engine.searchExactPhrase('ws_acme', 'incident response'));
+
+console.log('\n--- 3. Exact Phrase Search: "database incident" (should NOT match doc_1) ---');
+console.log(engine.searchExactPhrase('ws_acme', 'database incident'));
+```
+
+**Check this part.** title: 'Secret Database Failover Keys', body: 'Confidential failover credentials belonging to another workspace.', Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-full-text-search-inverted-indexes-0212" file="full-text-search-inverted-indexes-lab.mjs" title="Complete full-text-search-inverted-indexes-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // mini-search-engine.mjs
 // Run: node mini-search-engine.mjs
@@ -393,7 +677,7 @@ console.log(engine.searchExactPhrase('ws_acme', 'incident response'));
 console.log('\n--- 3. Exact Phrase Search: "database incident" (should NOT match doc_1) ---');
 console.log(engine.searchExactPhrase('ws_acme', 'database incident'));
 ```
-
+::::
 ### Expected Output
 
 ```text

@@ -222,6 +222,213 @@ Let's simulate 100 concurrent clients hitting an expired hot key against a slow 
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node singleflight-stampede.mjs`
 
+**Build `cache-stampedes-consistency-redis-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · singleflight-stampede.mjs.** Add this immediately after the preceding part in `cache-stampedes-consistency-redis-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-cache-stampedes-consistency-redis-0225
+// singleflight-stampede.mjs
+// Run: node singleflight-stampede.mjs
+
+class Singleflight {
+  constructor() {
+    this.inFlight = new Map();
+  }
+
+  async do(key, fn) {
+    const existing = this.inFlight.get(key);
+    if (existing) {
+      return { value: await existing, shared: true };
+    }
+
+    const promise = (async () => fn())();
+    this.inFlight.set(key, promise);
+
+    try {
+      const value = await promise;
+      return { value, shared: false };
+    } finally {
+      this.inFlight.delete(key);
+    }
+  }
+}
+
+```
+
+**Check this part.** singleflight-stampede.mjs Run: node singleflight-stampede.mjs Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-cache-stampedes-consistency-redis-0225-practice-1" type="testing-challenge" title="Verify the failure boundary in cache-stampedes-consistency-redis-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `cache-stampedes-consistency-redis-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · Simulated slow PostgreSQL query that gets even slower under concurrency.** Add this immediately after the preceding part in `cache-stampedes-consistency-redis-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-cache-stampedes-consistency-redis-0225
+// Simulated slow PostgreSQL query that gets even slower under concurrency
+function createMockDb() {
+  let totalQueries = 0;
+  let activeQueries = 0;
+  let peakConcurrency = 0;
+
+  return {
+    async queryCounts(workspaceId) {
+      totalQueries++;
+      activeQueries++;
+      peakConcurrency = Math.max(peakConcurrency, activeQueries);
+
+      // Simulate contention: base 80ms + 2ms per concurrent query
+      const latencyMs = 80 + activeQueries * 2;
+      await new Promise((resolve) => setTimeout(resolve, latencyMs));
+
+      activeQueries--;
+      return { workspaceId, counts: [{ status: 'INDEXED', total: 420 }], latencyMs };
+    },
+    stats() {
+      return { totalQueries, peakConcurrency };
+    },
+  };
+}
+
+```
+
+**Check this part.** Simulated slow PostgreSQL query that gets even slower under concurrency function createMockDb() { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · async function runStampedeScenario(useSingleflight) {.** Add this immediately after the preceding part in `cache-stampedes-consistency-redis-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-cache-stampedes-consistency-redis-0225
+async function runStampedeScenario(useSingleflight) {
+  const cache = new Map(); // Empty = hot key just expired
+  const db = createMockDb();
+  const sf = new Singleflight();
+  const key = 'flow:v1:counts:ws_enterprise';
+  const concurrency = 100;
+
+  const start = performance.now();
+
+  const fetchCounts = async () => {
+    const cached = cache.get(key);
+    if (cached) return { source: 'cache', data: cached, shared: false };
+
+    if (!useSingleflight) {
+      const data = await db.queryCounts('ws_enterprise');
+      cache.set(key, data);
+      return { source: 'database', data, shared: false };
+    }
+
+    const { value, shared } = await sf.do(key, async () => {
+      // Double-check cache inside leader in case another leader just finished
+      const recheck = cache.get(key);
+      if (recheck) return recheck;
+      const data = await db.queryCounts('ws_enterprise');
+      cache.set(key, data);
+      return data;
+    });
+
+    return { source: shared ? 'coalesced' : 'database', data: value, shared };
+  };
+
+```
+
+**Check this part.** async function runStampedeScenario(useSingleflight) { const cache = new Map(); // Empty = hot key just expired Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-cache-stampedes-consistency-redis-0225-practice-2" type="testing-challenge" title="Verify the failure boundary in cache-stampedes-consistency-redis-lab.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `cache-stampedes-consistency-redis-lab.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · Fire 100 concurrent requests at the exact instant the key expires.** Add this immediately after the preceding part in `cache-stampedes-consistency-redis-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-cache-stampedes-consistency-redis-0225
+  // Fire 100 concurrent requests at the exact instant the key expires
+  const results = await Promise.all(Array.from({ length: concurrency }, () => fetchCounts()));
+  const elapsedMs = performance.now() - start;
+
+  const coalescedCount = results.filter((r) => r.source === 'coalesced').length;
+  const { totalQueries, peakConcurrency } = db.stats();
+
+  console.log(`\n=== ${useSingleflight ? 'WITH Singleflight Coalescing' : 'WITHOUT Coalescing (Stampede!)'} ===`);
+  console.log(`Concurrent callers: ${concurrency}`);
+  console.log(`PostgreSQL queries executed: ${totalQueries} (Peak DB concurrency: ${peakConcurrency})`);
+  console.log(`Callers served via shared Promise: ${coalescedCount}`);
+  console.log(`Wall-clock time for all 100 callers: ${elapsedMs.toFixed(1)} ms`);
+}
+
+// Demonstrate XFetch probabilistic early expiration trigger rate
+function demoXFetch() {
+  const deltaMs = 200; // Recompute takes 200ms
+  const beta = 1.0;
+  const expiryMs = 10_000;
+  const trials = 5_000;
+
+```
+
+**Check this part.** Fire 100 concurrent requests at the exact instant the key expires const results = await Promise.all(Array.from({ length: concurrency }, () => fetchCounts())); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · console.log('\n=== XFetch Early-Refresh Probability (delta=200ms, beta=1.0, expiry=10,000ms) ===');.** Add this immediately after the preceding part in `cache-stampedes-consistency-redis-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-cache-stampedes-consistency-redis-0225
+  console.log('\n=== XFetch Early-Refresh Probability (delta=200ms, beta=1.0, expiry=10,000ms) ===');
+  for (const remainingMs of [5_000, 1_000, 500, 200, 50]) {
+    const now = expiryMs - remainingMs;
+    let refreshes = 0;
+    for (let i = 0; i < trials; i++) {
+      const rand = Math.max(Number.MIN_VALUE, Math.random());
+      const shouldRefresh = now - deltaMs * beta * Math.log(rand) >= expiryMs;
+      if (shouldRefresh) refreshes++;
+    }
+    console.log(`Time remaining: ${String(remainingMs).padStart(4)}ms -> early refresh trigger rate: ${((refreshes / trials) * 100).toFixed(2)}%`);
+  }
+}
+
+await runStampedeScenario(false);
+await runStampedeScenario(true);
+demoXFetch();
+```
+
+**Check this part.** console.log('\n=== XFetch Early-Refresh Probability (delta=200ms, beta=1.0, expiry=10,000ms) ==='); for (const remainingMs of [5_000, 1_000, 500, 200, 50]) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-cache-stampedes-consistency-redis-0225" file="cache-stampedes-consistency-redis-lab.mjs" title="Complete cache-stampedes-consistency-redis-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // singleflight-stampede.mjs
 // Run: node singleflight-stampede.mjs
@@ -343,7 +550,7 @@ await runStampedeScenario(false);
 await runStampedeScenario(true);
 demoXFetch();
 ```
-
+::::
 ### Expected Output
 
 ```text

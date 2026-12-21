@@ -83,6 +83,358 @@ Create `src/config/env.ts`. Every single environment variable is parsed, validat
 mkdir -p src/config
 ```
 
+**Build `src/config/env.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 9 · export type NodeEnv = 'development' | 'test' | 'production';.** Add this immediately after the preceding part in `src/config/env.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+export type NodeEnv = 'development' | 'test' | 'production';
+
+export interface AppConfig {
+  readonly nodeEnv: NodeEnv;
+  readonly host: string;
+  readonly port: number;
+  readonly databaseUrl: string;
+  readonly bucket: string;
+  readonly s3Endpoint?: string;
+  readonly s3Region: string;
+  readonly redisUrl?: string;
+  readonly sessionSecret: string;
+  readonly httpRequestTimeoutMs: number;
+  readonly httpHeadersTimeoutMs: number;
+  readonly httpKeepAliveTimeoutMs: number;
+  readonly dbPoolMax: number;
+  readonly dbConnectTimeoutMs: number;
+  readonly dbStatementTimeoutMs: number;
+  readonly s3ConnectTimeoutMs: number;
+  readonly s3RequestTimeoutMs: number;
+}
+
+const WEAK_SECRETS = new Set([
+  'changeme',
+  'secret',
+  'dev-secret',
+  'localonly',
+  'password',
+  'docuflow-dev-secret',
+]);
+
+```
+
+**Check this part.** export type NodeEnv = 'development' | 'test' | 'production'; export interface AppConfig { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-shutdown-config-resilience-0086-practice-1" type="testing-challenge" title="Verify the failure boundary in env.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `src/config/env.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 9 · export class ConfigValidationError extends Error {.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+export class ConfigValidationError extends Error {
+  readonly issues: readonly string[];
+
+  constructor(issues: string[]) {
+    super(`Invalid startup configuration:\n- ${issues.join('\n- ')}`);
+    this.name = 'ConfigValidationError';
+    this.issues = issues;
+  }
+}
+
+function parsePositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  name: string,
+  min: number,
+  max: number,
+  issues: string[],
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    issues.push(`${name} must be an integer between ${min} and ${max} (got "${raw}")`);
+    return fallback;
+  }
+  return parsed;
+}
+
+```
+
+**Check this part.** export class ConfigValidationError extends Error { readonly issues: readonly string[]; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 9 · function validateUrl(.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+function validateUrl(
+  raw: string | undefined,
+  name: string,
+  allowedProtocols: string[],
+  issues: string[],
+): string {
+  if (!raw || raw.trim() === '') {
+    issues.push(`${name} is required`);
+    return '';
+  }
+  try {
+    const parsed = new URL(raw);
+    if (!allowedProtocols.includes(parsed.protocol)) {
+      issues.push(
+        `${name} must use one of [${allowedProtocols.join(', ')}] (got "${parsed.protocol}")`,
+      );
+    }
+    return raw;
+  } catch {
+    issues.push(`${name} must be a valid URL`);
+    return '';
+  }
+}
+
+export function loadConfig(
+  env: Record<string, string | undefined> = process.env,
+): AppConfig {
+  const issues: string[] = [];
+
+```
+
+**Check this part.** allowedProtocols: string[], if (!raw || raw.trim() === '') { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 9 · const rawEnv = env.NODE_ENV ?? 'development';.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+  const rawEnv = env.NODE_ENV ?? 'development';
+  const nodeEnv: NodeEnv =
+    rawEnv === 'development' || rawEnv === 'test' || rawEnv === 'production'
+      ? rawEnv
+      : (issues.push(`NODE_ENV must be development, test, or production (got "${rawEnv}")`),
+        'development');
+
+  const host = (env.HOST ?? '127.0.0.1').trim();
+  if (!host) issues.push('HOST cannot be empty');
+
+  const port = parsePositiveInt(env.PORT, 3000, 'PORT', 1, 65535, issues);
+
+  const databaseUrl = validateUrl(
+    env.DATABASE_URL,
+    'DATABASE_URL',
+    ['postgres:', 'postgresql:'],
+    issues,
+  );
+
+  const bucket = (env.BUCKET ?? '').trim();
+  if (!bucket || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
+    issues.push(
+      'BUCKET is required and must be a valid lowercase S3 bucket name (3-63 chars)',
+    );
+  }
+
+```
+
+**Check this part.** const rawEnv = env.NODE_ENV ?? 'development'; rawEnv === 'development' || rawEnv === 'test' || rawEnv === 'production' Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 9 · let s3Endpoint: string | undefined;.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+  let s3Endpoint: string | undefined;
+  if (env.S3_ENDPOINT && env.S3_ENDPOINT.trim() !== '') {
+    s3Endpoint = validateUrl(
+      env.S3_ENDPOINT,
+      'S3_ENDPOINT',
+      ['http:', 'https:'],
+      issues,
+    );
+  }
+
+  let redisUrl: string | undefined;
+  if (env.REDIS_URL && env.REDIS_URL.trim() !== '') {
+    redisUrl = validateUrl(
+      env.REDIS_URL,
+      'REDIS_URL',
+      ['redis:', 'rediss:'],
+      issues,
+    );
+  }
+
+  const sessionSecret = (
+    env.SESSION_SECRET ??
+    (nodeEnv === 'production' ? '' : 'dev-only-non-production-session-secret-32chars')
+  ).trim();
+
+```
+
+**Check this part.** let s3Endpoint: string | undefined; if (env.S3_ENDPOINT && env.S3_ENDPOINT.trim() !== '') { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-shutdown-config-resilience-0086-practice-2" type="testing-challenge" title="Verify the failure boundary in env.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `src/config/env.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 6 of 9 · if (nodeEnv === 'production') {.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+  if (nodeEnv === 'production') {
+    if (sessionSecret.length < 32) {
+      issues.push(
+        'SESSION_SECRET must be at least 32 characters in production',
+      );
+    }
+    if (WEAK_SECRETS.has(sessionSecret.toLowerCase())) {
+      issues.push('SESSION_SECRET must not be a well-known placeholder value in production');
+    }
+  }
+
+  const httpHeadersTimeoutMs = parsePositiveInt(
+    env.HTTP_HEADERS_TIMEOUT_MS,
+    10_000,
+    'HTTP_HEADERS_TIMEOUT_MS',
+    1_000,
+    60_000,
+    issues,
+  );
+  const httpRequestTimeoutMs = parsePositiveInt(
+    env.HTTP_REQUEST_TIMEOUT_MS,
+    15_000,
+    'HTTP_REQUEST_TIMEOUT_MS',
+    1_000,
+    120_000,
+    issues,
+  );
+  const httpKeepAliveTimeoutMs = parsePositiveInt(
+    env.HTTP_KEEP_ALIVE_TIMEOUT_MS,
+    65_000,
+    'HTTP_KEEP_ALIVE_TIMEOUT_MS',
+```
+
+**Check this part.** if (nodeEnv === 'production') { if (sessionSecret.length < 32) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 7 of 9 · if (httpHeadersTimeoutMs > httpRequestTimeoutMs) {.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+    5_000,
+    120_000,
+    issues,
+  );
+
+  if (httpHeadersTimeoutMs > httpRequestTimeoutMs) {
+    issues.push('HTTP_HEADERS_TIMEOUT_MS must not exceed HTTP_REQUEST_TIMEOUT_MS');
+  }
+
+  const dbPoolMax = parsePositiveInt(env.DB_POOL_MAX, 10, 'DB_POOL_MAX', 1, 100, issues);
+  const dbConnectTimeoutMs = parsePositiveInt(
+    env.DB_CONNECT_TIMEOUT_MS,
+    2_000,
+    'DB_CONNECT_TIMEOUT_MS',
+    100,
+    30_000,
+    issues,
+  );
+  const dbStatementTimeoutMs = parsePositiveInt(
+    env.DB_STATEMENT_TIMEOUT_MS,
+    5_000,
+    'DB_STATEMENT_TIMEOUT_MS',
+    100,
+    60_000,
+    issues,
+  );
+  const s3ConnectTimeoutMs = parsePositiveInt(
+    env.S3_CONNECT_TIMEOUT_MS,
+    2_000,
+    'S3_CONNECT_TIMEOUT_MS',
+    100,
+```
+
+**Check this part.** if (httpHeadersTimeoutMs > httpRequestTimeoutMs) { issues.push('HTTP_HEADERS_TIMEOUT_MS must not exceed HTTP_REQUEST_TIMEOUT_MS'); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 8 of 9 · const s3RequestTimeoutMs = parsePositiveInt(.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+    30_000,
+    issues,
+  );
+  const s3RequestTimeoutMs = parsePositiveInt(
+    env.S3_REQUEST_TIMEOUT_MS,
+    4_000,
+    'S3_REQUEST_TIMEOUT_MS',
+    100,
+    60_000,
+    issues,
+  );
+
+  if (issues.length > 0) {
+    throw new ConfigValidationError(issues);
+  }
+
+```
+
+**Check this part.** const s3RequestTimeoutMs = parsePositiveInt( env.S3_REQUEST_TIMEOUT_MS, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 9 of 9 · return Object.freeze({.** Add this immediately after the preceding part in `src/config/env.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0086
+  return Object.freeze({
+    nodeEnv,
+    host,
+    port,
+    databaseUrl,
+    bucket,
+    s3Endpoint,
+    s3Region: (env.AWS_REGION ?? 'us-east-1').trim(),
+    redisUrl,
+    sessionSecret,
+    httpRequestTimeoutMs,
+    httpHeadersTimeoutMs,
+    httpKeepAliveTimeoutMs,
+    dbPoolMax,
+    dbConnectTimeoutMs,
+    dbStatementTimeoutMs,
+    s3ConnectTimeoutMs,
+    s3RequestTimeoutMs,
+  });
+}
+```
+
+**Check this part.** s3Region: (env.AWS_REGION ?? 'us-east-1').trim(), Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-shutdown-config-resilience-0086" file="src/config/env.ts" title="Complete env.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```ts
 export type NodeEnv = 'development' | 'test' | 'production';
 
@@ -321,7 +673,7 @@ export function loadConfig(
   });
 }
 ```
-
+::::
 Notice the subtle validation rule `httpHeadersTimeoutMs <= httpRequestTimeoutMs`: configuring `headersTimeout` larger than `requestTimeout` is contradictory and leads to confusing Node.js socket resets. Catching it at startup prevents silent misconfiguration.
 
 ## Step 2: Configure HTTP Timeouts and Shutdown Hooks in `src/runtime.ts`
@@ -414,6 +766,98 @@ Let's verify every stateful resource in DocuFlow has bounded timeouts and closes
 
 ### 1. `src/database/database.service.ts` (Closes Last in `onApplicationShutdown`)
 
+**Build `docuflow-shutdown-config-resilience-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · import { Injectable, OnApplicationShutdown } from '@nestjs/common';.** Add this immediately after the preceding part in `docuflow-shutdown-config-resilience-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0417
+import { Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { Pool, type QueryResult, type QueryResultRow } from 'pg';
+import type { AppConfig } from '../config/env.js';
+import { StructuredLoggerService } from '../observability/structured-logger.service.js';
+
+@Injectable()
+export class DatabaseService implements OnApplicationShutdown {
+  private readonly pool: Pool;
+  private closed = false;
+
+  constructor(
+    config: Pick<
+      AppConfig,
+      'databaseUrl' | 'dbPoolMax' | 'dbConnectTimeoutMs' | 'dbStatementTimeoutMs'
+    >,
+    private readonly logger: StructuredLoggerService,
+  ) {
+    this.pool = new Pool({
+      connectionString: config.databaseUrl,
+      max: config.dbPoolMax,
+      connectionTimeoutMillis: config.dbConnectTimeoutMs,
+      statement_timeout: config.dbStatementTimeoutMs,
+      idleTimeoutMillis: 30_000,
+    });
+
+    this.pool.on('error', (error) => {
+      this.logger.error('database.pool.idle_error', { error });
+    });
+  }
+
+```
+
+**Check this part.** import { Injectable, OnApplicationShutdown } from '@nestjs/common'; import { Pool, type QueryResult, type QueryResultRow } from 'pg'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-shutdown-config-resilience-0417-practice-1" type="testing-challenge" title="Verify the failure boundary in docuflow-shutdown-config-resilience-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `docuflow-shutdown-config-resilience-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · query<T extends QueryResultRow = QueryResultRow>(.** Add this immediately after the preceding part in `docuflow-shutdown-config-resilience-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0417
+  query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+  ): Promise<QueryResult<T>> {
+    return this.pool.query<T>(text, params);
+  }
+
+  getPool(): Pool {
+    return this.pool;
+  }
+
+  async onApplicationShutdown(signal?: string): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.logger.info('database.pool.closing', { signal });
+    await this.pool.end();
+    this.logger.info('database.pool.closed', { signal });
+  }
+}
+```
+
+**Check this part.** query<T extends QueryResultRow = QueryResultRow>( ): Promise<QueryResult<T>> { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-shutdown-config-resilience-0417" file="docuflow-shutdown-config-resilience-lab.mjs" title="Complete docuflow-shutdown-config-resilience-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```ts
 import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { Pool, type QueryResult, type QueryResultRow } from 'pg';
@@ -465,7 +909,7 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 }
 ```
-
+::::
 > **Why `this.pool.on('error', ...)` is mandatory:** In `node-postgres`, if PostgreSQL restarts an idle connection sitting in the pool, `Pool` emits an `'error'` event. Without an `'error'` listener, Node.js throws an uncaught `EventEmitter` exception and crashes the entire API process!
 
 ### 2. `src/storage/s3.client.ts` (Bounded Connect and Socket Timeouts)
@@ -499,6 +943,104 @@ export function createS3Client(
 ### 3. `src/worker/ingestion-worker.service.ts` (Drains Active Tick in `beforeApplicationShutdown`)
 
 Update your background ingestion worker so `beforeApplicationShutdown` clears the polling interval and awaits any active extraction tick *before* `DatabaseService.onApplicationShutdown()` closes the PostgreSQL pool:
+
+**Build `docuflow-shutdown-config-resilience-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 2 · BeforeApplicationShutdown,.** Add this immediately after the preceding part in `docuflow-shutdown-config-resilience-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0503
+import {
+  BeforeApplicationShutdown,
+  Injectable,
+  OnModuleInit,
+} from '@nestjs/common';
+import { StructuredLoggerService } from '../observability/structured-logger.service.js';
+
+@Injectable()
+export class IngestionWorkerService
+  implements OnModuleInit, BeforeApplicationShutdown
+{
+  private timer: NodeJS.Timeout | null = null;
+  private activeTick: Promise<void> | null = null;
+  private stopping = false;
+
+  constructor(private readonly logger: StructuredLoggerService) {}
+
+  onModuleInit(): void {
+    if (process.env.NODE_ENV === 'test' || process.env.DISABLE_WORKER === 'true') {
+      return;
+    }
+    this.startPolling(1000);
+  }
+
+```
+
+**Check this part.** BeforeApplicationShutdown, import { StructuredLoggerService } from '../observability/structured-logger.service.js'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-shutdown-config-resilience-0503-practice-1" type="testing-challenge" title="Verify the failure boundary in docuflow-shutdown-config-resilience-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `docuflow-shutdown-config-resilience-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 2 · startPolling(intervalMs: number): void {.** Add this immediately after the preceding part in `docuflow-shutdown-config-resilience-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0503
+  startPolling(intervalMs: number): void {
+    this.timer = setInterval(() => {
+      if (this.stopping || this.activeTick) return;
+      this.activeTick = this.processNextJob()
+        .catch((error) => {
+          this.logger.error('worker.tick.failed', { error });
+        })
+        .finally(() => {
+          this.activeTick = null;
+        });
+    }, intervalMs);
+    this.timer.unref();
+  }
+
+  async processNextJob(): Promise<void> {
+    // Existing SKIP LOCKED claim -> S3 fetch -> PDF/text extraction -> DB update
+  }
+
+  async beforeApplicationShutdown(signal?: string): Promise<void> {
+    this.stopping = true;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    if (this.activeTick) {
+      this.logger.info('worker.shutdown.draining_active_tick', { signal });
+      await this.activeTick;
+    }
+    this.logger.info('worker.shutdown.stopped', { signal });
+  }
+}
+```
+
+**Check this part.** startPolling(intervalMs: number): void { this.timer = setInterval(() => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-shutdown-config-resilience-0503" file="docuflow-shutdown-config-resilience-lab.mjs" title="Complete docuflow-shutdown-config-resilience-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 import {
@@ -557,7 +1099,7 @@ export class IngestionWorkerService
   }
 }
 ```
-
+::::
 ### 4. `src/cache/redis-cache.service.ts` (Fail-Open + Clean Close in `onApplicationShutdown`)
 
 Ensure your Redis client uses bounded connect/command timeouts, disables offline queueing (`disableOfflineQueue: true` in `redis` v4/v5 or `enableOfflineQueue: false` in `ioredis`), and implements `OnApplicationShutdown`:
@@ -577,6 +1119,120 @@ async onApplicationShutdown(signal?: string): Promise<void> {
 ```
 
 ## Step 5: Wire Fail-Fast Bootstrap in `src/main.ts`
+
+**Build `docuflow-shutdown-config-resilience-lab.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 3 · import 'reflect-metadata';.** Add this immediately after the preceding part in `docuflow-shutdown-config-resilience-lab.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0581
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { AppModule } from './app.module.js';
+import { ConfigValidationError, loadConfig } from './config/env.js';
+import { StructuredLoggerService } from './observability/structured-logger.service.js';
+import { configureRuntime } from './runtime.js';
+
+async function bootstrap(): Promise<void> {
+  let config;
+  try {
+    config = loadConfig(process.env);
+  } catch (error) {
+    if (error instanceof ConfigValidationError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger: ['error', 'warn'],
+  });
+
+  configureRuntime(app, config);
+
+```
+
+**Check this part.** import 'reflect-metadata'; import { NestFactory } from '@nestjs/core'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-shutdown-config-resilience-0581-practice-1" type="testing-challenge" title="Verify the failure boundary in docuflow-shutdown-config-resilience-lab.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `docuflow-shutdown-config-resilience-lab.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 3 · Failsafe timer in case a leaked socket blocks shutdown past 25s.** Add this immediately after the preceding part in `docuflow-shutdown-config-resilience-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0581
+  // Failsafe timer in case a leaked socket blocks shutdown past 25s
+  const armShutdownFailsafe = () => {
+    setTimeout(() => {
+      process.stderr.write(
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          level: 'error',
+          event: 'shutdown.forced_exit',
+          reason: 'Graceful shutdown exceeded 25000ms timeout',
+        }) + '\n',
+      );
+      process.exit(1);
+    }, 25_000).unref();
+  };
+  process.once('SIGTERM', armShutdownFailsafe);
+  process.once('SIGINT', armShutdownFailsafe);
+
+  await app.listen(config.port, config.host);
+
+  const logger = app.get(StructuredLoggerService);
+  logger.info('server.started', {
+    host: config.host,
+    port: config.port,
+    nodeEnv: config.nodeEnv,
+  });
+}
+
+```
+
+**Check this part.** Failsafe timer in case a leaked socket blocks shutdown past 25s const armShutdownFailsafe = () => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 3 · bootstrap().catch((error) => {.** Add this immediately after the preceding part in `docuflow-shutdown-config-resilience-lab.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0581
+bootstrap().catch((error) => {
+  process.stderr.write(
+    JSON.stringify({
+      timestamp: new Date().toISOString(),
+      level: 'error',
+      event: 'server.bootstrap.failed',
+      message: error instanceof Error ? error.message : String(error),
+    }) + '\n',
+  );
+  process.exit(1);
+});
+```
+
+**Check this part.** bootstrap().catch((error) => { timestamp: new Date().toISOString(), Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-shutdown-config-resilience-0581" file="docuflow-shutdown-config-resilience-lab.mjs" title="Complete docuflow-shutdown-config-resilience-lab.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 import 'reflect-metadata';
@@ -644,7 +1300,7 @@ bootstrap().catch((error) => {
   process.exit(1);
 });
 ```
-
+::::
 ## Step 6: Verify Fail-Fast Configuration Manually
 
 Test that DocuFlow refuses to start when required variables are missing or weak in production:
@@ -675,6 +1331,262 @@ Create `test/reliability-shutdown.spec.ts` to verify:
 2. `configureRuntime()` sets `requestTimeout = 15000`, `headersTimeout = 10000`, and `keepAliveTimeout = 65000` on the underlying Node.js HTTP server.
 3. PostgreSQL's `statement_timeout` cancels a runaway query (`SELECT pg_sleep(1)`) with SQLSTATE `57014`.
 4. `app.close()` triggers ordered shutdown: `beforeApplicationShutdown` flips `/health/ready` to `503` and drains the worker **before** `onApplicationShutdown` closes PostgreSQL and Redis.
+
+**Build `test/reliability-shutdown.spec.ts` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 6 · import 'reflect-metadata';.** Add this immediately after the preceding part in `test/reliability-shutdown.spec.ts`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0679
+import 'reflect-metadata';
+import type { Server } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { describe, expect, it } from 'vitest';
+import { Test } from '@nestjs/testing';
+import {
+  Injectable,
+  type BeforeApplicationShutdown,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { Pool } from 'pg';
+import { ConfigValidationError, loadConfig } from '../dist/config/env.js';
+import { configureRuntime } from '../dist/runtime.js';
+import { ObservabilityModule } from '../dist/observability/observability.module.js';
+import { ShutdownStateService } from '../dist/observability/shutdown-state.service.js';
+import { HealthModule } from '../dist/health/health.module.js';
+import { DatabaseService } from '../dist/database/database.service.js';
+
+```
+
+**Check this part.** import 'reflect-metadata'; import type { Server } from 'node:http'; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-shutdown-config-resilience-0679-practice-1" type="testing-challenge" title="Verify the failure boundary in reliability-shutdown.spec.ts"}
+**Your task.** Trace one success and one failure through the unit you just added to `test/reliability-shutdown.spec.ts`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 6 · describe('Milestone 8A Part 2: Fail-Fast Config, Timeouts, and Graceful Shutdown', () => {.** Add this immediately after the preceding part in `test/reliability-shutdown.spec.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0679
+describe('Milestone 8A Part 2: Fail-Fast Config, Timeouts, and Graceful Shutdown', () => {
+  it('rejects missing/malformed env vars and weak production secrets before bind', () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        PORT: 'not-a-port',
+        DATABASE_URL: 'http://wrong-protocol',
+        BUCKET: 'INVALID_UPPERCASE',
+        SESSION_SECRET: 'changeme',
+      }),
+    ).toThrow(ConfigValidationError);
+
+    try {
+      loadConfig({
+        NODE_ENV: 'production',
+        PORT: '70000',
+        DATABASE_URL: '',
+        BUCKET: '',
+        SESSION_SECRET: 'short',
+        HTTP_HEADERS_TIMEOUT_MS: '20000',
+        HTTP_REQUEST_TIMEOUT_MS: '10000',
+      });
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigValidationError);
+      const issues = (err as ConfigValidationError).issues;
+      expect(issues.some((m) => m.includes('PORT'))).toBe(true);
+      expect(issues.some((m) => m.includes('DATABASE_URL'))).toBe(true);
+      expect(issues.some((m) => m.includes('BUCKET'))).toBe(true);
+      expect(issues.some((m) => m.includes('SESSION_SECRET'))).toBe(true);
+      expect(issues.some((m) => m.includes('HTTP_HEADERS_TIMEOUT_MS'))).toBe(true);
+    }
+```
+
+**Check this part.** describe('Milestone 8A Part 2: Fail-Fast Config, Timeouts, and Graceful Shutdown', () => { it('rejects missing/malformed env vars and weak production secrets before bind', () => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 6 · it('applies layered HTTP server timeouts via configureRuntime()', async () => {.** Add this immediately after the preceding part in `test/reliability-shutdown.spec.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0679
+  });
+
+  it('applies layered HTTP server timeouts via configureRuntime()', async () => {
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgres://postgres:localonly@127.0.0.1:56432/docuflow',
+      BUCKET: 'docuflow-local',
+    });
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [ObservabilityModule],
+    }).compile();
+
+    const app = moduleRef.createNestApplication<NestExpressApplication>();
+    configureRuntime(app, config);
+    await app.init();
+
+    const server = app.getHttpServer() as Server;
+    expect(server.requestTimeout).toBe(15_000);
+    expect(server.headersTimeout).toBe(10_000);
+    expect(server.keepAliveTimeout).toBe(65_000);
+
+    await app.close();
+  });
+
+  it('cancels slow PostgreSQL queries via statement_timeout (SQLSTATE 57014)', async () => {
+    const databaseUrl =
+      process.env.DATABASE_URL ??
+      'postgres://postgres:localonly@127.0.0.1:56432/docuflow';
+
+```
+
+**Check this part.** it('applies layered HTTP server timeouts via configureRuntime()', async () => { const config = loadConfig({ Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 4 of 6 · const tightPool = new Pool({.** Add this immediately after the preceding part in `test/reliability-shutdown.spec.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0679
+    const tightPool = new Pool({
+      connectionString: databaseUrl,
+      max: 2,
+      connectionTimeoutMillis: 1_000,
+      statement_timeout: 150,
+    });
+
+    try {
+      await expect(tightPool.query('SELECT pg_sleep(1)')).rejects.toMatchObject({
+        code: '57014', // PostgreSQL query_canceled
+      });
+    } finally {
+      await tightPool.end();
+    }
+  });
+
+  it('executes deterministic shutdown order: worker drain before DB/Redis close, and /health/ready -> 503', async () => {
+    const events: string[] = [];
+
+    @Injectable()
+    class FakeWorker implements BeforeApplicationShutdown {
+      async beforeApplicationShutdown() {
+        events.push('worker.drain.start');
+        await delay(30);
+        events.push('worker.drain.done');
+      }
+    }
+
+```
+
+**Check this part.** const tightPool = new Pool({ connectionString: databaseUrl, Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-docuflow-shutdown-config-resilience-0679-practice-2" type="testing-challenge" title="Verify the failure boundary in reliability-shutdown.spec.ts"}
+**Your task.** Review the resource and failure paths assembled so far in `test/reliability-shutdown.spec.ts`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 5 of 6 · @Injectable().** Add this immediately after the preceding part in `test/reliability-shutdown.spec.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0679
+    @Injectable()
+    class FakeDb implements OnApplicationShutdown {
+      async query() {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      async onApplicationShutdown() {
+        events.push('db.closed');
+      }
+    }
+
+    @Injectable()
+    class FakeRedis implements OnApplicationShutdown {
+      async onApplicationShutdown() {
+        events.push('redis.closed');
+      }
+    }
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [ObservabilityModule, HealthModule],
+      providers: [FakeWorker, FakeRedis],
+    })
+      .overrideProvider(DatabaseService)
+      .useClass(FakeDb)
+      .compile();
+
+    const app = moduleRef.createNestApplication<NestExpressApplication>();
+    app.enableShutdownHooks();
+    await app.init();
+
+```
+
+**Check this part.** class FakeDb implements OnApplicationShutdown { return { rows: [{ '?column?': 1 }] }; Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 6 of 6 · Healthy before shutdown.** Add this immediately after the preceding part in `test/reliability-shutdown.spec.ts`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```ts part=guided-docuflow-shutdown-config-resilience-0679
+    // Healthy before shutdown
+    await request(app.getHttpServer()).get('/health/ready').expect(200);
+
+    // Flipping shutdown state immediately flips /health/ready to 503 while live stays 200
+    const shutdownState = app.get(ShutdownStateService);
+    shutdownState.markShuttingDown('SIGTERM');
+    await request(app.getHttpServer()).get('/health/live').expect(200);
+    const drainingRes = await request(app.getHttpServer())
+      .get('/health/ready')
+      .expect(503);
+    expect(drainingRes.body.status).toBe('shutting_down');
+
+    // Trigger full NestJS shutdown lifecycle
+    await app.close();
+
+    expect(events.indexOf('worker.drain.done')).toBeLessThan(
+      events.indexOf('db.closed'),
+    );
+    expect(events.indexOf('worker.drain.done')).toBeLessThan(
+      events.indexOf('redis.closed'),
+    );
+  });
+});
+```
+
+**Check this part.** await request(app.getHttpServer()).get('/health/ready').expect(200); Flipping shutdown state immediately flips /health/ready to 503 while live stays 200 Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-docuflow-shutdown-config-resilience-0679" file="test/reliability-shutdown.spec.ts" title="Complete reliability-shutdown.spec.ts reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
 
 ```ts
 import 'reflect-metadata';
@@ -839,7 +1751,7 @@ describe('Milestone 8A Part 2: Fail-Fast Config, Timeouts, and Graceful Shutdown
   });
 });
 ```
-
+::::
 Run the full test suite:
 
 ```bash

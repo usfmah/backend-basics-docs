@@ -197,6 +197,217 @@ Let's prove both concurrency isolation and zombie-worker fencing in a runnable N
 
 Create `lease-fencing-sim.mjs`:
 
+**Build `lease-fencing-sim.mjs` in order.** Modify the named file at the section indicated by its existing declarations. Every snippet is partial. Append each part to the previous one and preserve open scopes and indentation. Keep existing imports and add only those required by the first part. Do not run an incomplete file. After the final part, run the verification command shown in the surrounding lesson.
+
+**Part 1 of 5 · lease-fencing-sim.mjs.** Add this immediately after the preceding part in `lease-fencing-sim.mjs`. This unit establishes the file boundary and its initial dependencies. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-postgres-queues-transactional-outbox-0200
+// lease-fencing-sim.mjs
+// Dependencies: Node.js 24 built-ins only
+// Run: node lease-fencing-sim.mjs
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+class SimulatedPostgresQueue {
+  constructor() {
+    this.rows = new Map();
+    this.rowLocks = new Set(); // Simulates active FOR UPDATE row locks
+  }
+
+  insertQueued(id, payload) {
+    this.rows.set(id, {
+      id,
+      payload,
+      status: 'QUEUED',
+      attempts: 0,
+      nextRunAt: Date.now(),
+      leaseExpiresAt: null,
+      extractedText: null,
+      lastError: null,
+    });
+  }
+
+```
+
+**Check this part.** Dependencies: Node.js 24 built-ins only Run: node lease-fencing-sim.mjs Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-postgres-queues-transactional-outbox-0200-practice-1" type="testing-challenge" title="Verify the failure boundary in lease-fencing-sim.mjs"}
+**Your task.** Trace one success and one failure through the unit you just added to `lease-fencing-sim.mjs`. Identify which state can change before the response is sent, then add a focused assertion for the invariant that must still hold if the next I/O operation rejects.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 2 of 5 · Atomic UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING ...** Add this immediately after the preceding part in `lease-fencing-sim.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-postgres-queues-transactional-outbox-0200
+  // Atomic UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING ...
+  claimNext(leaseMs = 120) {
+    const now = Date.now();
+    const candidates = [...this.rows.values()]
+      .filter((row) => {
+        if (this.rowLocks.has(row.id)) return false; // SKIP LOCKED
+        if (row.status === 'QUEUED' && row.nextRunAt <= now) return true;
+        if (row.status === 'PROCESSING' && row.leaseExpiresAt !== null && row.leaseExpiresAt <= now) {
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => a.nextRunAt - b.nextRunAt || a.id.localeCompare(b.id));
+
+    const target = candidates[0];
+    if (!target) return null;
+
+    // Acquire row lock, mutate, commit, release lock atomically
+    this.rowLocks.add(target.id);
+    try {
+      target.status = 'PROCESSING';
+      target.attempts += 1;
+      target.leaseExpiresAt = now + leaseMs;
+      target.nextRunAt = now + leaseMs;
+      return { id: target.id, payload: target.payload, attempts: target.attempts };
+    } finally {
+      this.rowLocks.delete(target.id);
+    }
+  }
+
+```
+
+**Check this part.** Atomic UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING ... claimNext(leaseMs = 120) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 3 of 5 · Fenced completion write: WHERE id=$1 AND attempts=$2 AND status='PROCESSING'.** Add this immediately after the preceding part in `lease-fencing-sim.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-postgres-queues-transactional-outbox-0200
+  // Fenced completion write: WHERE id=$1 AND attempts=$2 AND status='PROCESSING'
+  completeFenced(id, expectedAttempt, extractedText) {
+    const row = this.rows.get(id);
+    if (!row || row.attempts !== expectedAttempt || row.status !== 'PROCESSING') {
+      return { rowCount: 0 };
+    }
+    row.status = 'INDEXED';
+    row.extractedText = extractedText;
+    row.leaseExpiresAt = null;
+    row.lastError = null;
+    return { rowCount: 1 };
+  }
+
+  // Fenced failure write: WHERE id=$1 AND attempts=$2 AND status='PROCESSING'
+  failFenced(id, expectedAttempt, errorMessage) {
+    const row = this.rows.get(id);
+    if (!row || row.attempts !== expectedAttempt || row.status !== 'PROCESSING') {
+      return { rowCount: 0 };
+    }
+    row.status = 'FAILED';
+    row.lastError = errorMessage;
+    row.leaseExpiresAt = null;
+    return { rowCount: 1 };
+  }
+}
+
+```
+
+**Check this part.** Fenced completion write: WHERE id=$1 AND attempts=$2 AND status='PROCESSING' completeFenced(id, expectedAttempt, extractedText) { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::exercise{id="guided-postgres-queues-transactional-outbox-0200-practice-2" type="testing-challenge" title="Verify the failure boundary in lease-fencing-sim.mjs"}
+**Your task.** Review the resource and failure paths assembled so far in `lease-fencing-sim.mjs`. Add a test that simulates the named boundary failing once, and assert both the caller-visible result and that no resource, lock, or temporary state remains owned afterward.
+
+**Constraints.** Use the lesson’s existing test framework. Keep the fixture isolated. Do not invoke external services or change public behavior to make the assertion pass.
+
+**Acceptance criteria.** The test fails when the cleanup or invariant check is removed, passes after it is restored, and closes any handle it opens.
+
+:::hint{title="Follow the awaited operation"}
+Find the first awaited operation in the unit. Make its test double reject after acquisition or before commit, then inspect the cleanup branch.
+:::
+
+:::hint{title="Assert state as well as status"}
+Query or inspect the fixture after the failure. A response code alone cannot prove that a row or resource was cleaned up.
+:::
+
+:::solution
+Write the failure test around the existing operation, return a rejected promise from its injected dependency, then assert the domain or HTTP failure expected by the surrounding lesson. In a finally block, close the application or connection. Afterward query the isolated fixture and assert that the uncommitted row is absent or the acquired resource has been released. This solution intentionally leaves the exact method and fixture names to the test framework already introduced in this lesson.
+
+**Why this works.** It proves the postcondition after failure and leaves production behavior unchanged. A mock-only test can prove control flow, while an integration test is needed to prove database rollback or pool cleanup.
+
+**Verification.** Remove the cleanup or rollback temporarily and run only this test. Confirm it fails, restore the code, then run the lesson’s complete test command.
+:::
+::::
+
+**Part 4 of 5 · console.log('=== Scenario 1: 5 Competing Workers Claiming 5 Jobs ===');.** Add this immediately after the preceding part in `lease-fencing-sim.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-postgres-queues-transactional-outbox-0200
+console.log('=== Scenario 1: 5 Competing Workers Claiming 5 Jobs ===');
+const db1 = new SimulatedPostgresQueue();
+for (let i = 1; i <= 5; i += 1) {
+  db1.insertQueued(`doc_${i}`, `content_${i}`);
+}
+
+const claims = await Promise.all(
+  Array.from({ length: 7 }, async (_, workerIdx) => {
+    const job = db1.claimNext(500);
+    return { worker: `worker_${workerIdx + 1}`, claimed: job ? job.id : null, attempt: job?.attempts ?? null };
+  }),
+);
+console.table(claims);
+
+const claimedIds = claims.map((c) => c.claimed).filter(Boolean);
+console.log('Unique jobs claimed:', new Set(claimedIds).size, 'Total claims:', claimedIds.length);
+
+console.log('\n=== Scenario 2: Lease Expiry & Zombie Worker Fencing ===');
+const db2 = new SimulatedPostgresQueue();
+db2.insertQueued('doc_critical', 'Quarterly Financial Report');
+
+// 1. Worker A claims doc_critical with a short 80ms lease
+const claimA = db2.claimNext(80);
+console.log('[t=0ms]   Worker A claimed:', claimA);
+
+```
+
+**Check this part.** console.log('=== Scenario 1: 5 Competing Workers Claiming 5 Jobs ==='); const db1 = new SimulatedPostgresQueue(); Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+**Part 5 of 5 · 2. Worker A stalls for 160ms (exceeds 80ms lease).** Add this immediately after the preceding part in `lease-fencing-sim.mjs`. This unit continues the same class, function, or executable flow. Keep all earlier declarations. The next unit relies on the names introduced here.
+
+```js part=guided-postgres-queues-transactional-outbox-0200
+// 2. Worker A stalls for 160ms (exceeds 80ms lease)
+const workerAWork = (async () => {
+  await sleep(160);
+  const res = db2.failFenced(claimA.id, claimA.attempts, 'ETIMEDOUT from stalled Worker A');
+  console.log('[t=160ms] Worker A woke up and tried stale FAILED write -> rowCount:', res.rowCount);
+})();
+
+// 3. At t=100ms, lease has expired; Worker B reclaims and succeeds
+await sleep(100);
+const claimB = db2.claimNext(80);
+console.log('[t=100ms] Worker B reclaimed expired lease:', claimB);
+const resB = db2.completeFenced(claimB.id, claimB.attempts, 'Extracted: Quarterly Financial Report');
+console.log('[t=110ms] Worker B fenced INDEXED write -> rowCount:', resB.rowCount);
+
+await workerAWork;
+console.log('\nFinal authoritative database row:');
+console.log(db2.rows.get('doc_critical'));
+```
+
+**Check this part.** 2. Worker A stalls for 160ms (exceeds 80ms lease) const workerAWork = (async () => { Keep failure handling beside the operation it protects. Where the code awaits I/O, follow both the success path and the rejection path before continuing. Run the lesson’s stated check after the full file has been assembled.
+
+::::complete-implementation{id="guided-postgres-queues-transactional-outbox-0200" file="lease-fencing-sim.mjs" title="Complete lease-fencing-sim.mjs reference" assembled="true"}
+The following reference is assembled from the ordered parts above. Compare it after completing the lesson’s verification step.
+
 ```js
 // lease-fencing-sim.mjs
 // Dependencies: Node.js 24 built-ins only
@@ -322,7 +533,7 @@ await workerAWork;
 console.log('\nFinal authoritative database row:');
 console.log(db2.rows.get('doc_critical'));
 ```
-
+::::
 Run the script:
 
 ```bash
