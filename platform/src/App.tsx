@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Menu } from 'lucide-react';
+import { Menu, Moon, Sun } from 'lucide-react';
 import { getLessonById } from './data/courseLoader';
 import { useProgress } from './hooks/useProgress';
 import { Sidebar } from './components/Sidebar';
@@ -16,8 +16,27 @@ function parseLessonIdFromHash(): string | null {
 }
 
 export function App() {
-  const [light,setLight]=useState(()=>{try{return localStorage.getItem("flow-theme")==="light"}catch{return false}})
-  useEffect(()=>{document.documentElement.classList.toggle("light",light);try{localStorage.setItem("flow-theme",light?"light":"dark")}catch{}},[light])
+  const [light, setLight] = useState(() => {
+    try {
+      const saved = localStorage.getItem('flow-theme');
+      if (saved === 'dark') return false;
+      if (saved === 'light') return true;
+      return true; // Clean enterprise light docs by default
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('light', light);
+    document.documentElement.classList.toggle('dark', !light);
+    try {
+      localStorage.setItem('flow-theme', light ? 'light' : 'dark');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [light]);
+
   const [activeLessonId, setActiveLessonId] = useState<string | null>(() =>
     parseLessonIdFromHash(),
   );
@@ -52,7 +71,7 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
-  const activeLesson = activeLessonId ? getLessonById(activeLessonId) ?? null : null;
+  const activeLesson = activeLessonId ? (getLessonById(activeLessonId) ?? null) : null;
 
   return (
     <div className="app-layout">
@@ -70,7 +89,7 @@ export function App() {
           className="mobile-topbar-title"
           onClick={navigateToOverview}
         >
-          Backend First Principles · DocuFlow
+          Backend Engineering Docs
         </button>
         <span className="mono mobile-progress">{percentComplete}%</span>
       </header>
@@ -89,7 +108,21 @@ export function App() {
       />
 
       <main className="main-content">
-        <button className="theme-switch" aria-pressed={light} onClick={()=>setLight(!light)}>{light?"Dark":"Light"} theme</button>
+        <div className="top-utility-bar">
+          <div className="utility-status mono">
+            {completedCount}/{totalCount} completed ({percentComplete}%)
+          </div>
+          <button
+            type="button"
+            className="theme-switch"
+            aria-pressed={!light}
+            onClick={() => setLight((prev) => !prev)}
+          >
+            {light ? <Moon size={14} /> : <Sun size={14} />}
+            <span>{light ? 'Dark mode' : 'Light mode'}</span>
+          </button>
+        </div>
+
         {activeLesson ? (
           <LessonView
             lesson={activeLesson}

@@ -14,8 +14,8 @@
     "strict": true,
     "resolveJsonModule": true,
     "paths": {
-      "@content/*": ["../course/content/*"]
+      "@curriculum/*": ["../course/curriculum/*"]
     }
   },
-  "include": ["src", "../course/content/course-index.json"]
+  "include": ["src", "../course/curriculum/course-index.json"]
 }

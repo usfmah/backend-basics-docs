@@ -1,4 +1,3 @@
-import {Comparison} from './Comparison'
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -7,10 +6,11 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  ExternalLink,
   Terminal,
 } from 'lucide-react';
 import {
-  archive,courseIndex,
+  courseIndex,
   extractTocHeadings,
   getAdjacentLessons,
   getArcById,
@@ -67,6 +67,9 @@ export function LessonView({
   }, [headings, lesson.id]);
 
   const isConcepts = lesson.type === 'concepts';
+  const related = (lesson.relatedLessons ?? [])
+    .map((id) => getLessonById(id))
+    .filter((l): l is CourseLesson => Boolean(l));
 
   return (
     <div className={`lesson-shell lesson-shell-${lesson.type}`}>
@@ -76,10 +79,12 @@ export function LessonView({
 
           <div className="lesson-breadcrumbs mono">
             <button type="button" className="crumb-link" onClick={onSelectOverview}>
-              Course
+              Curriculum
             </button>
             <span>/</span>
-            <span>{archive?"Archive":"Phase "+lesson.arcId} · {arc?.shortTitle}</span>
+            <span>
+              Module {lesson.arcId} · {arc?.shortTitle}
+            </span>
           </div>
 
           <header className="lesson-header">
@@ -87,11 +92,16 @@ export function LessonView({
               <span className={`lesson-badge badge-${lesson.type}`}>
                 {isConcepts ? <BookOpen size={13} /> : <Terminal size={13} />}
                 <span>
-                  {isConcepts ? 'CONCEPTS LESSON' : 'PRACTICAL APPLICATION · DOCUFLOW'}
+                  {isConcepts
+                    ? 'CONCEPTS CHAPTER'
+                    : lesson.milestone
+                      ? `PRACTICAL · ${lesson.milestone.toUpperCase()}`
+                      : 'PRACTICAL IMPLEMENTATION'}
                 </span>
               </span>
               <span className="mono lesson-num-badge">
-                LESSON {String(lesson.courseLessonNumber).padStart(2, '0')} / {courseIndex.lessons.length}
+                LESSON {String(lesson.courseLessonNumber).padStart(2, '0')} /{' '}
+                {courseIndex.lessons.length}
               </span>
             </div>
 
@@ -101,7 +111,7 @@ export function LessonView({
             <div className="lesson-meta-bar">
               <span className="meta-item">
                 <Clock size={14} />
-                <span>~{lesson.estimatedMinutes} min</span>
+                <span>~{lesson.estimatedMinutes} min study time</span>
               </span>
               <div className="meta-spacer" />
               <button
@@ -113,14 +123,42 @@ export function LessonView({
                 <span>{isCompleted ? 'Completed' : 'Mark Complete'}</span>
               </button>
             </div>
-            {lesson.prerequisites.map(id=><button key={id} className="crumb-link" onClick={()=>onSelectLesson(id)}>Prerequisite · {getLessonById(id)?.title}</button>)}
-            {archive && <p>Historical lesson. Examples may be incomplete. <a href="./">Study V2</a></p>}
 
+            {lesson.prerequisites.length > 0 && (
+              <div className="prereq-strip">
+                <span className="mono prereq-label">Prerequisites:</span>
+                {lesson.prerequisites.map((id) => {
+                  const target = getLessonById(id);
+                  return target ? (
+                    <button
+                      type="button"
+                      key={id}
+                      className="crumb-link"
+                      onClick={() => onSelectLesson(id)}
+                    >
+                      {String(target.courseLessonNumber).padStart(2, '0')}. {target.title}
+                    </button>
+                  ) : null;
+                })}
+              </div>
+            )}
           </header>
 
-          <details key={lesson.id} className="mobile-toc"><summary>On this page</summary>
-          {headings.map(h=><button key={h.id} onClick={()=>document.getElementById(h.id)?.scrollIntoView()}>{h.text}</button>)}
-          </details>
+          {headings.length > 0 && (
+            <details key={lesson.id} className="mobile-toc">
+              <summary>On this page</summary>
+              {headings.map((h) => (
+                <button
+                  type="button"
+                  key={h.id}
+                  onClick={() => document.getElementById(h.id)?.scrollIntoView()}
+                >
+                  {h.text}
+                </button>
+              ))}
+            </details>
+          )}
+
           {markdown && (
             <MarkdownRenderer
               markdown={markdown}
@@ -129,9 +167,41 @@ export function LessonView({
             />
           )}
 
-          {lesson.checkpoint && <Comparison key={lesson.id} tag={lesson.checkpoint}/>}
-          <p className="resources"><a href={lesson.reference} target="_blank" rel="noreferrer">Optional reference · {new URL(lesson.reference).hostname}</a>
-          {lesson.checkpoint && <a href={'https://github.com/usfmah/Docuflow/tree/'+lesson.checkpoint}>Compare DocuFlow · {lesson.checkpoint}</a>}</p>
+          {(related.length > 0 || lesson.references.length > 0) && (
+            <section className="lesson-extra-links">
+              {related.length > 0 && (
+                <div className="related-box">
+                  <span className="mono extra-label">Related Lessons</span>
+                  <div className="resources">
+                    {related.map((rel) => (
+                      <button
+                        type="button"
+                        key={rel.id}
+                        className="crumb-link"
+                        onClick={() => onSelectLesson(rel.id)}
+                      >
+                        Lesson {String(rel.courseLessonNumber).padStart(2, '0')} · {rel.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {lesson.references.length > 0 && (
+                <div className="references-box">
+                  <span className="mono extra-label">Optional External References</span>
+                  <div className="resources">
+                    {lesson.references.map((ref) => (
+                      <a key={ref.url} href={ref.url} target="_blank" rel="noreferrer">
+                        <span>{ref.title}</span> <ExternalLink size={12} />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           <footer className="lesson-footer-nav">
             {prev ? (
               <button

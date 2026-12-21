@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@content': path.resolve(__dirname, '../course/content'),
+      '@curriculum': path.resolve(__dirname, '../course/curriculum'),
     },
   },
   server: {

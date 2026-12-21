@@ -1,11 +1,5 @@
-import { useMemo, useState } from 'react';
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Search,
-  X,
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { courseIndex, getLessonMarkdown } from '../data/courseLoader';
 import type { CourseLesson } from '../types/course';
 
@@ -38,10 +32,20 @@ export function Sidebar({
   const [openArcs, setOpenArcs] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     courseIndex.arcs.forEach((arc, idx) => {
-      initial[arc.id] = idx === 0 || courseIndex.lessons.some(l=>l.id===activeLessonId && l.arcId===arc.id);
+      initial[arc.id] =
+        idx === 0 ||
+        courseIndex.lessons.some((l) => l.id === activeLessonId && l.arcId === arc.id);
     });
     return initial;
   });
+
+  useEffect(() => {
+    if (!activeLessonId) return;
+    const active = courseIndex.lessons.find((l) => l.id === activeLessonId);
+    if (active) {
+      setOpenArcs((prev) => (prev[active.arcId] ? prev : { ...prev, [active.arcId]: true }));
+    }
+  }, [activeLessonId]);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -53,8 +57,9 @@ export function Sidebar({
         if (!normalizedQuery) return true;
         return (
           l.title.toLowerCase().includes(normalizedQuery) ||
-          (getLessonMarkdown(l) ?? "").toLowerCase().includes(normalizedQuery) ||
           l.mainSubject.toLowerCase().includes(normalizedQuery) ||
+          (l.milestone ?? '').toLowerCase().includes(normalizedQuery) ||
+          (getLessonMarkdown(l) ?? '').toLowerCase().includes(normalizedQuery) ||
           String(l.courseLessonNumber).padStart(2, '0').includes(normalizedQuery)
         );
       });
@@ -70,11 +75,7 @@ export function Sidebar({
   return (
     <>
       {mobileOpen && (
-        <div
-          className="sidebar-backdrop"
-          onClick={onCloseMobile}
-          aria-hidden="true"
-        />
+        <div className="sidebar-backdrop" onClick={onCloseMobile} aria-hidden="true" />
       )}
       <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
         <div className="sidebar-brand">
@@ -87,7 +88,7 @@ export function Sidebar({
             }}
           >
             <span className="brand-dot" />
-            <span className="brand-title">DocuFlow Course</span>
+            <span className="brand-title">Backend First Principles</span>
           </button>
           <button
             type="button"
@@ -131,7 +132,7 @@ export function Sidebar({
               onCloseMobile();
             }}
           >
-            <span>Introduction &amp; Overview</span>
+            <span>Curriculum Overview</span>
             <span className="mono nav-progress-tag">
               {completedCount}/{totalCount}
             </span>
@@ -154,7 +155,9 @@ export function Sidebar({
                   onClick={() => toggleArc(arc.id)}
                   aria-expanded={isOpen}
                 >
-                  <span className="arc-name">{arc.shortTitle}</span>
+                  <span className="arc-name">
+                    {arc.id}. {arc.shortTitle}
+                  </span>
                   <span className="arc-right">
                     {stats.completed > 0 && (
                       <span className="mono arc-count">
@@ -212,10 +215,7 @@ export function Sidebar({
             </span>
           </div>
           <div className="progress-track">
-            <div
-              className="progress-fill"
-              style={{ width: `${percentComplete}%` }}
-            />
+            <div className="progress-fill" style={{ width: `${percentComplete}%` }} />
           </div>
         </div>
       </aside>
