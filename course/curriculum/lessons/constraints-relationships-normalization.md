@@ -14,7 +14,12 @@ By the end of this lesson, you will be able to:
 
 ## The Motivating Engineering Problem: Application-Only Validation Fails Under Concurrency
 
-Imagine your NestJS `DocumentsService` tries to enforce "no two documents in the same workspace may have the same title (case-insensitively)" purely in JavaScript:
+Imagine your NestJS `DocumentsService` tries to enforce "no two documents in the same workspace may have the same title (case-insensitively)" purely in JavaScript.
+
+- **File:** `src/documents/documents.service.ts` (conceptual anti-pattern — do not copy)
+- **Action:** Illustrate concurrency race
+- **Layer / Responsibility:** Application service layer — shows why check-then-act validation breaks under concurrent writers.
+- **Dependencies:** Conceptual repository interface.
 
 ```ts
 // Conceptual anti-pattern — check-then-act race condition
@@ -86,7 +91,7 @@ erDiagram
 One workspace owns zero, one, or many documents; each document belongs to exactly one workspace.
 
 - **Rule:** Always put the foreign key (`workspace_id`) on the **"many"** side (`documents`), referencing the primary key of the **"one"** side (`workspaces.id`).
-- Never store a comma-separated list or array of `document_ids` inside `workspaces`—doing so breaks foreign-key enforcement, makes lookups slow, and violates First Normal Form.
+- Never store a comma-separated list or array of `document_ids` inside `workspaces` — doing so breaks foreign-key enforcement, makes lookups slow, and violates First Normal Form.
 
 ### 2. Many-to-Many (M:N)
 
@@ -113,7 +118,7 @@ Every constraint is a contract checked by PostgreSQL on every `INSERT` and `UPDA
 Uniquely identifies each row and automatically creates a unique B-tree index plus `NOT NULL` on every key column.
 
 - **Natural Keys vs Surrogate Keys:**
-  - A *natural key* carries business meaning (like `users.email`). Natural keys are risky as primary keys because business values change—if a user changes their email address, every foreign key pointing to it must cascade.
+  - A *natural key* carries business meaning (like `users.email`). Natural keys are risky as primary keys because business values change — if a user changes their email address, every foreign key pointing to it must cascade.
   - A *surrogate key* has no business meaning and never changes (e.g., prefixed UUIDs like `'doc_' || gen_random_uuid()`, or `bigint GENERATED ALWAYS AS IDENTITY`). DocuFlow uses prefixed random IDs (`ws_...`, `doc_...`, `usr_...`) because they prevent ID-enumeration leaks across tenants, remain opaque in URLs, and immediately reveal the entity type in logs.
 
 ### 2. `FOREIGN KEY` and `ON DELETE` Semantics
@@ -133,8 +138,12 @@ PostgreSQL supports four primary `ON DELETE` behaviors:
 
 ### 3. `NOT NULL` and `CHECK`
 
-- **`NOT NULL`** prevents missing required fields at the storage boundary. Default to `NOT NULL` on every column unless `NULL` has a clear, documented semantic meaning (such as `uploaded_at timestamptz NULL` meaning "file bytes have not arrived yet").
-- **`CHECK`** validates arbitrary boolean expressions against the row's columns:
+Default to `NOT NULL` on every column unless `NULL` has a clear, documented semantic meaning (such as `uploaded_at timestamptz NULL` meaning "file bytes have not arrived yet"). Pair `NOT NULL` with `CHECK` constraints to validate domain bounds and cross-column invariants inside the storage engine.
+
+- **File:** `migrations/001_workspaces_and_documents.sql` (preview of Lesson 34 DDL — partial)
+- **Action:** Preview table constraints
+- **Layer / Responsibility:** Database schema layer — enforces domain invariants (`CHECK`), ownership (`FOREIGN KEY`), and defaults atomically.
+- **Dependencies:** PostgreSQL 17 SQL dialect.
 
 ```sql
 CREATE TABLE workspaces (
@@ -160,17 +169,26 @@ CREATE TABLE documents (
 
 Notice the multi-column `CHECK (used_bytes >= 0 AND used_bytes <= quota_bytes)` on `workspaces`. No matter how many concurrent uploads race to increment `used_bytes`, PostgreSQL makes it physically impossible for a workspace to exceed its quota or drop below zero.
 
-Why use `text` + `CHECK (status IN (...))` instead of a PostgreSQL `CREATE TYPE ... AS ENUM`? Adding a value to an enum works, but **removing or renaming** an enum value in PostgreSQL is painful and cannot easily be rolled back. A `CHECK` constraint can be dropped and replaced cleanly in a single forward migration.
+**Why `text` + `CHECK (status IN (...))` instead of `CREATE TYPE ... AS ENUM`?** Adding a value to an enum works, but **removing or renaming** an enum value in PostgreSQL is painful and cannot easily be rolled back. A `CHECK` constraint can be dropped and replaced cleanly in a single forward migration.
 
 ### 4. `UNIQUE` Constraints and Expression Unique Indexes
 
-A standard `UNIQUE (workspace_id, title)` constraint is **case-sensitive**: it would allow `"Q4 Report"` and `"q4 report"` in the same workspace.
+A standard `UNIQUE (workspace_id, title)` constraint is **case-sensitive**: it would allow `"Q4 Report"` and `"q4 report"` in the same workspace. To enforce **case-insensitive uniqueness per workspace**, PostgreSQL lets you build a **unique expression index** — and when uniqueness applies only to active rows, a **partial unique index**.
 
-To enforce **case-insensitive uniqueness per workspace**, PostgreSQL lets you build a **unique expression index**:
+- **File:** `migrations/001_workspaces_and_documents.sql` (expression & partial unique index examples — partial)
+- **Action:** Preview index constraints
+- **Layer / Responsibility:** Database index layer — enforces atomic uniqueness on computed expressions and filtered subsets.
+- **Dependencies:** Requires `documents` (and conceptually `webhook_endpoints`) tables.
 
 ```sql
+-- Case-insensitive uniqueness per workspace
 CREATE UNIQUE INDEX idx_documents_workspace_lower_title
   ON documents (workspace_id, lower(title));
+
+-- Partial unique index: enforce uniqueness only among active rows
+CREATE UNIQUE INDEX idx_active_webhook_url
+  ON webhook_endpoints (workspace_id, url)
+  WHERE active = true;
 ```
 
 When two concurrent transactions attempt to insert `"Q4 Report"` and `"q4 report"` into `ws_acme`:
@@ -179,13 +197,52 @@ When two concurrent transactions attempt to insert `"Q4 Report"` and `"q4 report
 3. The first transaction to commit wins.
 4. The second transaction immediately receives PostgreSQL error code **`23505` (`unique_violation`)**, which DocuFlow's repository translates into `DuplicateDocumentTitleError` -> HTTP `409 Conflict`.
 
-You can also create **partial unique indexes** when uniqueness applies only to a subset of rows—for example, allowing multiple archived documents with the same title while enforcing uniqueness among active documents:
+::::exercise{id="ex-m04-tags-3nf-ddl" type="design-challenge" title="Design 3NF DDL for Workspace-Scoped Document Tags"}
+DocuFlow needs **Document Tags** with these requirements:
+- Each document can have many tags, and each tag can be applied to many documents (M:N).
+- Each tag belongs to exactly one workspace (`workspaces.id`).
+- Tag names must be 1–40 non-whitespace characters and **unique case-insensitively per workspace** (`"Backend"` and `"backend"` cannot both exist in `ws_acme`, but can exist in separate workspaces).
+- Deleting a workspace deletes its tags; deleting either a document or a tag removes its join-table association cleanly.
 
+Write the PostgreSQL DDL (`CREATE TABLE` and `CREATE UNIQUE INDEX`) for `tags` and `document_tags` in 3NF.
+
+:::hint{title="Separate the entity table from the M:N junction table"}
+Define `tags (id, workspace_id, name, created_at)` first with a foreign key to `workspaces(id) ON DELETE CASCADE`, and enforce case-insensitive uniqueness with an expression index on `(workspace_id, lower(name))`.
+:::
+
+:::hint{title="Choose the primary key and supporting index on the junction table"}
+Give `document_tags (document_id, tag_id, created_at)` a composite `PRIMARY KEY (document_id, tag_id)` with `ON DELETE CASCADE` foreign keys to both `documents(id)` and `tags(id)`. Also add a secondary index on `(tag_id)` so "find all documents with tag X" and `ON DELETE CASCADE` from `tags` stay fast!
+:::
+
+:::solution
 ```sql
-CREATE UNIQUE INDEX idx_active_webhook_url
-  ON webhook_endpoints (workspace_id, url)
-  WHERE active = true;
+CREATE TABLE tags (
+  id           text PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name         text NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 40),
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX idx_tags_workspace_lower_name
+  ON tags (workspace_id, lower(name));
+
+CREATE TABLE document_tags (
+  document_id text NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  tag_id      text NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (document_id, tag_id)
+);
+
+-- Supports queries by tag_id and avoids seq scans when deleting a tag
+CREATE INDEX idx_document_tags_tag_id ON document_tags (tag_id);
 ```
+
+**Why this design works:**
+- **3NF compliance:** Tag names live in exactly one place (`tags.name`), so renaming a tag updates one row instead of thousands of `document_tags` rows.
+- **Composite PK + reverse index:** `PRIMARY KEY (document_id, tag_id)` prevents tagging the same document twice and serves `WHERE document_id = $1` via its leftmost prefix, while `idx_document_tags_tag_id` covers `WHERE tag_id = $1` and `DELETE FROM tags`.
+- **Cross-tenant caveat (trade-off):** Basic foreign keys alone cannot verify that `documents.workspace_id = tags.workspace_id` unless you either enforce it in the repository query or add a composite unique key `(workspace_id, id)` on both tables and carry `workspace_id` into `document_tags` as a composite foreign key! For strict multi-tenant schemas, composite foreign keys `(workspace_id, document_id)` and `(workspace_id, tag_id)` guarantee cross-tenant tagging is impossible even from raw SQL.
+:::
+::::
 
 ---
 
@@ -228,43 +285,230 @@ Suppose someone creates a single spreadsheet-style table:
 
 ## When Controlled Denormalization Is Justified
 
-3NF should be your **default starting point** for transactional (OLTP) backend schemas. However, strict normalization occasionally creates expensive read paths at scale. **Controlled denormalization** intentionally duplicates or pre-aggregates data to trade write-time complexity for read-time speed—*only when measured and guarded by invariants*.
+3NF should be your **default starting point** for transactional (OLTP) backend schemas. However, strict normalization occasionally creates expensive read paths at scale. **Controlled denormalization** intentionally duplicates or pre-aggregates data to trade write-time complexity for read-time speed — *only when measured and guarded by invariants*.
 
 ### Example 1: DocuFlow's `workspaces.used_bytes`
 
-To enforce a 100 MB workspace storage quota on every file upload, the strictly normalized approach would run:
+To enforce a 100 MB workspace storage quota on every file upload, the strictly normalized approach would sum every document row on every upload:
+
+- **File:** `src/uploads/quota-comparison.sql` (conceptual comparison — partial)
+- **Action:** Compare O(N) normalized sum vs O(1) guarded denormalized counter
+- **Layer / Responsibility:** Storage quota enforcement layer.
+- **Dependencies:** Requires `workspaces` and `documents` tables.
 
 ```sql
+-- Strictly normalized (O(N) scan + concurrent read race under READ COMMITTED):
 SELECT COALESCE(sum(byte_size), 0) FROM documents WHERE workspace_id = $1;
-```
 
-That has two drawbacks:
-1. For a workspace with 100,000 documents, summing every row on every upload burns CPU and I/O.
-2. Under PostgreSQL's default isolation level, two concurrent uploads can both read `used_bytes = 95 MB`, both decide `95 + 8 <= 100` is fine, and commit `111 MB` total!
-
-Instead, DocuFlow stores a denormalized counter `used_bytes` directly on `workspaces` with `CHECK (used_bytes <= quota_bytes)`. When an upload commits, the transaction executes:
-
-```sql
+-- Controlled denormalization (O(1) row lock + enforced by CHECK (used_bytes <= quota_bytes)):
 UPDATE workspaces
 SET used_bytes = used_bytes + $2
-WHERE id = $1;
+WHERE id = $1
+RETURNING used_bytes, quota_bytes;
 ```
 
-PostgreSQL automatically locks that single `workspaces` row for the duration of the update, serializing concurrent uploads for the same workspace and rejecting any upload that breaches `quota_bytes` in **O(1) time**.
+**Why controlled denormalization wins here:** Summing 100,000 rows on every upload burns CPU and I/O, and under PostgreSQL's default `READ COMMITTED` isolation two concurrent uploads can both read `95 MB`, decide `95 + 8 <= 100` is fine, and commit `111 MB`. Updating `workspaces.used_bytes` directly locks that single `workspaces` row for the duration of the transaction, serializing concurrent uploads for the same workspace and rejecting any upload that breaches `quota_bytes` in **O(1) time** with SQLSTATE `23514`.
 
 ### Example 2: Historical Snapshots (Invoices and Webhook Payloads)
 
 When DocuFlow emits a webhook delivery row in `webhook_deliveries` (Module 10), it stores a JSON `payload` snapshot of the document's state at the exact moment indexing finished. That duplication is intentional: if the user renames the document five minutes later, retrying the earlier webhook must still deliver the event as it happened, not mutate history.
 
+::::exercise{id="ex-m04-denorm-audit-tradeoff" type="design-challenge" title="Evaluate a 3NF Violation vs Immutable Audit Snapshot"}
+Consider a webhook delivery log table:
+
+```sql
+CREATE TABLE webhook_deliveries (
+  delivery_id  text PRIMARY KEY,
+  endpoint_id  text NOT NULL REFERENCES webhook_endpoints(id),
+  endpoint_url text NOT NULL,
+  workspace_id text NOT NULL,
+  payload      jsonb NOT NULL,
+  status       text NOT NULL
+);
+```
+
+1. Which normal form does storing `endpoint_url` on `webhook_deliveries` violate, and what anomaly occurs if `endpoint_url` is treated as the customer's *current* destination URL when a customer rotates their webhook URL?
+2. Under what exact semantic definition is keeping a URL column on `webhook_deliveries` actually **justified controlled denormalization** — and how should you name and treat it?
+
+:::hint{title="Trace the functional dependency chain"}
+Look at `delivery_id -> endpoint_id -> endpoint_url`. Does `endpoint_url` depend directly on `delivery_id`, or transitively through another non-key attribute?
+:::
+
+:::hint{title="Distinguish live configuration from historical fact"}
+Think about what an auditor or customer asks two weeks later: "Which URL did DocuFlow actually send delivery `del_99` to on May 1st?" vs "Where should I send a brand-new retry today?"
+:::
+
+:::solution
+1. **3NF violation (`delivery_id -> endpoint_id -> endpoint_url`):** `endpoint_url` is a transitive dependency through `endpoint_id`. If application code treats `webhook_deliveries.endpoint_url` as the live destination URL, rotating the URL on `webhook_endpoints` causes an **update anomaly** — pending retries either keep hitting the old retired URL or require updating millions of historical delivery rows.
+2. **Justified controlled denormalization as an immutable audit fact:** If you rename the column to **`delivered_url`** (or `target_url_snapshot`) and define it strictly as *"the exact URL to which this historical HTTP attempt was sent"*, then duplicating the URL at delivery time is **correct and necessary**! Even if the customer later rotates or deletes the endpoint, your audit log remains historically truthful. Meanwhile, live workers should always join `webhook_endpoints` when determining the current active URL for newly queued deliveries.
+
+**Rule of thumb:** Live mutable configuration belongs in 3NF (one source of truth); immutable historical facts (invoice prices, tax rates, delivered webhook URLs) belong snapshotted on the event record.
+:::
+::::
+
 ---
 
-## Executable Local Experiment: Validating Normalization and Constraint Rules
+## Incremental Local Experiment: Validating Constraints and PostgreSQL SQLSTATE Codes
 
-Until we boot PostgreSQL in Lesson 34, let's build a small executable schema-validator experiment in Node.js that simulates PostgreSQL's `PRIMARY KEY`, `FOREIGN KEY (ON DELETE CASCADE / RESTRICT)`, `CHECK`, and expression `UNIQUE (workspace_id, lower(title))` constraints so you can observe exact error codes (`23505`, `23503`, `23514`) and see why constraint enforcement belongs at the storage layer.
+Until we boot PostgreSQL 17 in Lesson 34, let's incrementally build a self-contained Node.js schema-constraint simulator (`constraints-sim-lab.mjs`) across four small steps. You will implement `PRIMARY KEY`, `FOREIGN KEY (ON DELETE CASCADE)`, `CHECK`, and expression `UNIQUE (workspace_id, lower(title))` constraints and observe the exact PostgreSQL SQLSTATE error codes (`23505`, `23503`, `23514`).
 
-- **Filename:** `constraints-sim-lab.mjs`
-- **Dependencies:** Node.js 24 built-ins only
-- **Command:** `node constraints-sim-lab.mjs`
+### Step 1: Define `PgError` and the `RelationalStore` Storage Structures
+
+First, we create `constraints-sim-lab.mjs` with a custom error class carrying standard PostgreSQL SQLSTATE codes (`code`) and a `RelationalStore` class holding our two tables (`workspaces`, `documents`) plus the expression unique index (`uniqueTitleIndex`).
+
+- **File:** `constraints-sim-lab.mjs` (scratch directory outside `docuflow/`)
+- **Action:** Create (partial — Step 1 of 4)
+- **Layer / Responsibility:** Simulated storage engine — mirrors PostgreSQL's `workspaces`, `documents`, and B-tree expression index structures.
+- **Imports / Dependencies:** Node.js 24 built-ins only (no imports needed).
+
+```js
+class PgError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code; // Mirrors standard PostgreSQL SQLSTATE codes
+  }
+}
+
+class RelationalStore {
+  constructor() {
+    this.workspaces = new Map();
+    this.documents = new Map();
+    // Expression unique index: `${workspace_id}\0${title.toLowerCase()}` -> doc.id
+    this.uniqueTitleIndex = new Map();
+  }
+```
+
+**Why `\0` (null byte) as the composite index key separator?** Joining `workspace_id` and `lower(title)` with a colon or pipe (`ws_1|foo`) risks key collisions if a title itself contains `|`. Using an explicit delimiter (or tuple comparison as PostgreSQL's B-tree does natively) keeps the two key components unambiguous.
+
+### Step 2: Enforce `CHECK` and `PRIMARY KEY` on `insertWorkspace`
+
+Next, add `insertWorkspace()` inside `RelationalStore` to validate the workspace name bounds, multi-column quota invariant (`used_bytes >= 0 && used_bytes <= quota_bytes`), and primary-key uniqueness before inserting into the `Map`.
+
+- **File:** `constraints-sim-lab.mjs`
+- **Action:** Modify (add `insertWorkspace` method inside `RelationalStore` — Step 2 of 4)
+- **Layer / Responsibility:** Constraint evaluator for `workspaces` — enforces `23514` (`check_violation`) and `23505` (`unique_violation`).
+- **Imports / Dependencies:** Uses `PgError` from Step 1.
+
+```js
+  insertWorkspace({ id, name, quota_bytes = 104857600, used_bytes = 0 }) {
+    if (!id || !name || name.trim().length < 1 || name.trim().length > 120) {
+      throw new PgError('23514', 'CHECK violation: invalid workspace name');
+    }
+    if (quota_bytes <= 0 || used_bytes < 0 || used_bytes > quota_bytes) {
+      throw new PgError('23514', 'CHECK violation: used_bytes exceeds quota_bytes');
+    }
+    if (this.workspaces.has(id)) {
+      throw new PgError('23505', `PRIMARY KEY violation: workspace ${id} exists`);
+    }
+    this.workspaces.set(id, { id, name, quota_bytes, used_bytes });
+  }
+```
+
+**Invariant guaranteed:** Because every check runs *before* mutating `this.workspaces`, a failed write never leaves partial or invalid state behind — mirroring PostgreSQL's atomic statement execution.
+
+### Step 3: Enforce `FOREIGN KEY`, `CHECK`, and Expression `UNIQUE` on `insertDocument`
+
+Now add `insertDocument()` inside `RelationalStore` to check parent workspace existence (`23503`), title and status domain bounds (`23514`), and the case-insensitive expression unique index `(workspace_id, lower(title))` (`23505`).
+
+- **File:** `constraints-sim-lab.mjs`
+- **Action:** Modify (add `insertDocument` method inside `RelationalStore` — Step 3 of 4)
+- **Layer / Responsibility:** Constraint evaluator for `documents` — enforces referential integrity, domain checks, and expression uniqueness.
+- **Imports / Dependencies:** Uses `PgError` and `this.workspaces` / `this.uniqueTitleIndex` from Steps 1–2.
+
+```js
+  insertDocument({ id, workspace_id, title, status = 'PENDING_UPLOAD' }) {
+    const allowedStatuses = new Set([
+      'PENDING_UPLOAD', 'QUEUED', 'PROCESSING', 'INDEXED', 'FAILED',
+    ]);
+    if (!this.workspaces.has(workspace_id)) {
+      throw new PgError('23503', `FOREIGN KEY violation: workspace ${workspace_id} not found`);
+    }
+    if (!title || title.trim().length < 1 || title.trim().length > 160) {
+      throw new PgError('23514', 'CHECK violation: title length must be 1..160');
+    }
+    if (!allowedStatuses.has(status)) {
+      throw new PgError('23514', `CHECK violation: invalid status ${status}`);
+    }
+    const indexKey = `${workspace_id}\0${title.toLowerCase()}`;
+    if (this.uniqueTitleIndex.has(indexKey)) {
+      throw new PgError('23505', `UNIQUE violation on (workspace_id, lower(title)): "${title}"`);
+    }
+    this.documents.set(id, { id, workspace_id, title, status });
+    this.uniqueTitleIndex.set(indexKey, id);
+  }
+```
+
+**How it works:** Notice that `this.documents` and `this.uniqueTitleIndex` are updated together only after all four checks pass. If a caller attempts to insert `"q4 report"` when `"Q4 Report"` already exists in `ws_acme`, both normalize to `ws_acme\0q4 report` and PostgreSQL raises SQLSTATE `23505`.
+
+### Step 4: Implement `ON DELETE CASCADE` and the Verification Harness
+
+Finally, add `deleteWorkspaceCascade()` to close `RelationalStore` and run four violation test cases plus a cascade deletion check.
+
+- **File:** `constraints-sim-lab.mjs`
+- **Action:** Modify (append `deleteWorkspaceCascade`, close class, and add runner — Step 4 of 4)
+- **Layer / Responsibility:** Referential cascade cleanup & executable verification driver.
+- **Imports / Dependencies:** None beyond Steps 1–3.
+
+```js
+  deleteWorkspaceCascade(workspaceId) {
+    if (!this.workspaces.delete(workspaceId)) return 0;
+    let cascaded = 0;
+    for (const [docId, doc] of this.documents.entries()) {
+      if (doc.workspace_id === workspaceId) {
+        this.documents.delete(docId);
+        this.uniqueTitleIndex.delete(`${doc.workspace_id}\0${doc.title.toLowerCase()}`);
+        cascaded += 1;
+      }
+    }
+    return cascaded;
+  }
+}
+
+const store = new RelationalStore();
+store.insertWorkspace({ id: 'ws_acme', name: 'Acme Corp', quota_bytes: 1000 });
+store.insertDocument({ id: 'doc_1', workspace_id: 'ws_acme', title: 'Q4 Report' });
+
+const cases = [
+  ['Case-insensitive duplicate title', () =>
+    store.insertDocument({ id: 'doc_2', workspace_id: 'ws_acme', title: 'q4 report' })],
+  ['Orphaned foreign key', () =>
+    store.insertDocument({ id: 'doc_3', workspace_id: 'ws_missing', title: 'Orphan' })],
+  ['Invalid status CHECK', () =>
+    store.insertDocument({ id: 'doc_4', workspace_id: 'ws_acme', title: 'Bad Status', status: 'DONE' })],
+  ['Quota CHECK breach', () =>
+    store.insertWorkspace({ id: 'ws_over', name: 'Over', quota_bytes: 100, used_bytes: 150 })],
+];
+
+for (const [label, fn] of cases) {
+  try {
+    fn();
+    console.log(`[UNEXPECTED PASS] ${label}`);
+  } catch (err) {
+    console.log(`[BLOCKED ${err.code}] ${label} -> ${err.message}`);
+  }
+}
+
+const removedDocs = store.deleteWorkspaceCascade('ws_acme');
+console.log(`ON DELETE CASCADE removed ${removedDocs} child document(s); remaining docs: ${store.documents.size}`);
+```
+
+**How to verify locally:** Run `node constraints-sim-lab.mjs` and confirm every invalid write is blocked with the exact SQLSTATE code:
+
+```text
+[BLOCKED 23505] Case-insensitive duplicate title -> UNIQUE violation on (workspace_id, lower(title)): "q4 report"
+[BLOCKED 23503] Orphaned foreign key -> FOREIGN KEY violation: workspace ws_missing not found
+[BLOCKED 23514] Invalid status CHECK -> CHECK violation: invalid status DONE
+[BLOCKED 23514] Quota CHECK breach -> CHECK violation: used_bytes exceeds quota_bytes
+ON DELETE CASCADE removed 1 child document(s); remaining docs: 0
+```
+
+Memorize those three PostgreSQL SQLSTATE codes — you will encounter them throughout your backend career:
+- **`23505`**: `unique_violation` (maps to HTTP `409 Conflict`)
+- **`23503`**: `foreign_key_violation` (maps to HTTP `404 Not Found` or `409 Conflict`)
+- **`23514`**: `check_violation` (maps to HTTP `400 Bad Request` or `422 Unprocessable Entity`)
+
+::::complete-implementation{id="impl-m04-constraints-sim" file="constraints-sim-lab.mjs" title="Complete Relational Constraints Simulator"}
+Compare your incrementally assembled simulator against this complete reference file.
 
 ```js
 class PgError extends Error {
@@ -297,11 +541,7 @@ class RelationalStore {
 
   insertDocument({ id, workspace_id, title, status = 'PENDING_UPLOAD' }) {
     const allowedStatuses = new Set([
-      'PENDING_UPLOAD',
-      'QUEUED',
-      'PROCESSING',
-      'INDEXED',
-      'FAILED',
+      'PENDING_UPLOAD', 'QUEUED', 'PROCESSING', 'INDEXED', 'FAILED',
     ]);
     if (!this.workspaces.has(workspace_id)) {
       throw new PgError('23503', `FOREIGN KEY violation: workspace ${workspace_id} not found`);
@@ -361,21 +601,69 @@ for (const [label, fn] of cases) {
 const removedDocs = store.deleteWorkspaceCascade('ws_acme');
 console.log(`ON DELETE CASCADE removed ${removedDocs} child document(s); remaining docs: ${store.documents.size}`);
 ```
+::::
 
-### Expected Output
+::::exercise{id="ex-m04-pg-error-mapping" type="your-turn" title="Map PostgreSQL SQLSTATE Codes to Domain Errors Without Leaking Internals"}
+**Target file:** `src/database/pg-error-mapper.ts` (conceptual error translator)
 
-```text
-[BLOCKED 23505] Case-insensitive duplicate title -> UNIQUE violation on (workspace_id, lower(title)): "q4 report"
-[BLOCKED 23503] Orphaned foreign key -> FOREIGN KEY violation: workspace ws_missing not found
-[BLOCKED 23514] Invalid status CHECK -> CHECK violation: invalid status DONE
-[BLOCKED 23514] Quota CHECK breach -> CHECK violation: used_bytes exceeds quota_bytes
-ON DELETE CASCADE removed 1 child document(s); remaining docs: 0
+Write `mapPgWriteError(err: unknown): { status: number; detail: string } | null` that inspects an unknown thrown error from `node-postgres` (`pg`) and maps:
+- `23505` (specifically when `constraint === 'idx_documents_workspace_lower_title'`) -> `409` with a clean duplicate-title message.
+- `23503` -> `404` (referenced parent workspace does not exist).
+- `23514` -> `422` (request violates a storage domain constraint, e.g., quota exceeded).
+- Any unrecognized error -> return `null` so the caller rethrows it as an unexpected `500` without leaking raw SQL text or table names to clients.
+
+```ts
+// Exercise starter (partial)
+interface PgDriverError {
+  code?: string;
+  constraint?: string;
+}
+
+export function mapPgWriteError(err: unknown): { status: number; detail: string } | null {
+  // Inspect err safely as unknown and map 23505, 23503, 23514
+}
 ```
 
-Memorize those three PostgreSQL SQLSTATE codes—you will encounter them throughout your backend career:
-- **`23505`**: `unique_violation` (maps to HTTP `409 Conflict`)
-- **`23503`**: `foreign_key_violation` (maps to HTTP `404 Not Found` or `409 Conflict`)
-- **`23514`**: `check_violation` (maps to HTTP `400 Bad Request` or `422 Unprocessable Entity`)
+:::hint{title="Narrow unknown errors safely before reading .code"}
+Check `if (typeof err !== 'object' || err === null) return null;` and cast to `PgDriverError`. Never inspect `err.message` with fragile regexes when PostgreSQL gives you structured `code` and `constraint` fields!
+:::
+
+:::hint{title="Differentiate specific constraints when possible"}
+A table can have multiple unique indexes or check constraints. Checking `pgErr.constraint === 'idx_documents_workspace_lower_title'` lets you give an accurate client message while falling back to a generic `409 Conflict` for other `23505` errors.
+:::
+
+:::solution
+```ts
+interface PgDriverError {
+  code?: string;
+  constraint?: string;
+}
+
+export function mapPgWriteError(err: unknown): { status: number; detail: string } | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const pgErr = err as PgDriverError;
+
+  switch (pgErr.code) {
+    case '23505':
+      if (pgErr.constraint === 'idx_documents_workspace_lower_title') {
+        return { status: 409, detail: 'A document with that title already exists in this workspace.' };
+      }
+      return { status: 409, detail: 'Resource conflict: a unique constraint was violated.' };
+    case '23503':
+      return { status: 404, detail: 'Referenced parent resource does not exist.' };
+    case '23514':
+      return { status: 422, detail: 'The submitted state violates a data integrity constraint.' };
+    default:
+      return null;
+  }
+}
+```
+
+**Why this works:** PostgreSQL's wire protocol sends machine-readable `SQLSTATE` (`code`) and `constraint` names on every error packet. Translating those codes inside the repository/database boundary keeps HTTP controllers completely decoupled from `pg`, prevents leaking internal SQL/schema strings to attackers, and still preserves fast field-level DTO validation at the HTTP edge for normal bad input.
+
+**Verification:** Test `mapPgWriteError({ code: '23505', constraint: 'idx_documents_workspace_lower_title' })` -> `{ status: 409, ... }`, `mapPgWriteError({ code: '23503' })` -> `{ status: 404, ... }`, and `mapPgWriteError(new Error('ECONNREFUSED'))` -> `null`.
+:::
+::::
 
 ---
 
@@ -386,17 +674,6 @@ Memorize those three PostgreSQL SQLSTATE codes—you will encounter them through
 3. **Over-using `ON DELETE CASCADE` on audit or billing tables.** Cascading a user deletion straight into `invoices` destroys legally required financial records. Use `RESTRICT` or `SET NULL` on audit/billing foreign keys.
 4. **Enforcing invariants only in NestJS DTOs or services.** A migration script or background worker that bypasses the HTTP controller will happily insert invalid statuses or negative byte sizes unless PostgreSQL `CHECK` constraints guard the table.
 5. **Using `varchar(255)` blindly everywhere.** `255` is a legacy MySQL/ASCII habit, not a universal engineering truth. Pick meaningful domain bounds (`BETWEEN 1 AND 160` for titles) and enforce them with `CHECK`.
-
----
-
-## Exercises and Knowledge Checks
-
-1. **Schema Design Challenge:** DocuFlow later needs **Document Tags** where each document can have multiple tags, each tag belongs to a single workspace, and tag names are unique case-insensitively per workspace. Write the `CREATE TABLE` DDL for `tags` and `document_tags` in 3NF, including `PRIMARY KEY`, `FOREIGN KEY` (`ON DELETE CASCADE`), `CHECK`, and expression unique index.
-   *Verifiable outcome:* `tags (id, workspace_id, name)` with unique index `(workspace_id, lower(name))`, plus junction table `document_tags (document_id, tag_id)` with `PRIMARY KEY (document_id, tag_id)` and foreign keys to both `documents(id)` and `tags(id)`.
-2. **Normal Form Diagnosis:** A table `deliveries (delivery_id, endpoint_id, endpoint_url, workspace_id, payload, status)` stores `endpoint_url` on every delivery row. Which normal form does this violate, what anomaly occurs when a customer rotates their webhook URL, and when might duplicating `endpoint_url` still be defensible?
-   *Verifiable outcome:* Violates 3NF (`delivery_id -> endpoint_id -> endpoint_url`). Rotating a URL would leave old rows out of sync if treated as current config; however, keeping `delivered_url` as an immutable audit snapshot of *where* a past delivery was sent is justified controlled denormalization.
-3. **Constraint Code Mapping:** In a PostgreSQL error handler, which HTTP status code should `23505`, `23503`, and `23514` map to? Why should you still validate inputs in DTOs even when PostgreSQL has `CHECK` constraints?
-   *Verifiable outcome:* `23505` -> `409 Conflict`; `23503` -> `404` or `409`; `23514` -> `400`/`422`. DTO validation gives fast, user-friendly field-level error messages without wasting a database connection, while DB constraints act as the unbreakable last line of defense.
 
 ---
 

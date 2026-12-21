@@ -104,7 +104,11 @@ Read through the implementation carefully before saving it—every helper solves
 
 Create `server.mjs`:
 
-```js
+**Assembly guide for `server.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Define a byte budget and a typed failure carrying the information needed at the HTTP boundary.**
+
+```js part=build-minimal-http-server-server-mjs
 // Filename: server.mjs
 // Dependencies: Node.js 24 built-ins only
 import http from 'node:http';
@@ -120,7 +124,13 @@ class HttpError extends Error {
     this.headers = headers;
   }
 }
+```
 
+Only anticipated errors should control status or headers. Check that a plain Error cannot pass the instanceof check you will add later. Sixteen KiB caps a single body, leaving concurrent memory use a separate concern.
+
+**2 · Keep records in a map owned by each store and give absent keys an explicit null result.**
+
+```js part=build-minimal-http-server-server-mjs
 // In-memory store (isolated per createServer() instance for clean testing)
 export class ItemStore {
   constructor() {
@@ -134,7 +144,13 @@ export class ItemStore {
   get(id) {
     return this.items.get(id) ?? null;
   }
+```
 
+A fresh store isolates one server from another. list copies the collection but shares its objects. Keep callers from modifying those objects in place. Check a new store returns an empty array.
+
+**3 · Allocate identity and timestamps only after the input has passed validation.**
+
+```js part=build-minimal-http-server-server-mjs
   create({ name, quantity }) {
     const now = new Date().toISOString();
     const item = {
@@ -147,7 +163,24 @@ export class ItemStore {
     this.items.set(item.id, item);
     return item;
   }
+```
 
+A generated ID becomes both the map key and the client’s resource identifier. Two creates of the same input still allocate two resources. Check that createdAt and updatedAt initially match.
+
+::::exercise{id="build-minimal-http-server-server-mjs-4" type="your-turn" title="Preserve omitted fields in a patch"}
+
+Continue `server.mjs` at the current insertion point. Implement update(id, patch) inside ItemStore. Return null if absent, preserve identity and creation time, apply only supplied name and quantity, refresh updatedAt and store the returned object.
+
+:::hint
+Quantity zero is valid. A truthiness check would silently discard it.
+:::
+
+:::hint
+Copy existing first, then add each allowed field only when its value differs from undefined.
+:::
+
+:::solution
+```js part=build-minimal-http-server-server-mjs
   update(id, patch) {
     const existing = this.items.get(id);
     if (!existing) return null;
@@ -161,7 +194,15 @@ export class ItemStore {
     this.items.set(id, updated);
     return updated;
   }
+```
 
+After completing the class, create an item with quantity 5 and patch it to 0. Read it back and check that the name survives. An unconditional spread of untrusted keys could also replace id.
+:::
+::::
+
+**5 · Finish store deletion and define separate writers for JSON and empty responses.**
+
+```js part=build-minimal-http-server-server-mjs
   delete(id) {
     return this.items.delete(id);
   }
@@ -182,7 +223,13 @@ function sendNoContent(res) {
   res.writeHead(204, { 'x-content-type-options': 'nosniff' });
   res.end();
 }
+```
 
+Map.delete returns whether a key existed. Preserve that signal for 404. Verify that a successful deletion uses 204 with no JSON bytes. A Location or Allow header must survive the JSON writer.
+
+**6 · Reject an incompatible media type or an obviously oversized body before retaining any chunks.**
+
+```js part=build-minimal-http-server-server-mjs
 // Reads and validates a bounded JSON object body from the raw TCP/HTTP stream
 function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
@@ -200,7 +247,13 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
       req.resume();
       return reject(new HttpError(413, `Payload exceeds ${maxBytes} byte limit`));
     }
+```
 
+Splitting at the semicolon permits a charset parameter. resume drains unused data. A missing length can occur with streaming requests, so this early check cannot enforce the budget on its own.
+
+**7 · Count every incoming byte before retaining it.**
+
+```js part=build-minimal-http-server-server-mjs
     const chunks = [];
     let totalBytes = 0;
     let rejected = false;
@@ -210,13 +263,19 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
       totalBytes += chunk.length;
       if (totalBytes > maxBytes) {
         rejected = true;
-        req.pause();
+        req.resume();
         reject(new HttpError(413, `Payload exceeds ${maxBytes} byte limit`));
         return;
       }
       chunks.push(chunk);
     });
+```
 
+Once over budget, reject once and discard further chunks. Trace two 300-byte chunks against a 512-byte test budget. The second must never reach the array even without Content-Length.
+
+**8 · Parse only complete bodies and separate syntax from shape.**
+
+```js part=build-minimal-http-server-server-mjs
     req.on('end', () => {
       if (rejected) return;
       if (totalBytes === 0) {
@@ -239,7 +298,13 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
     });
   });
 }
+```
 
+The end handler leaves an earlier rejection intact. Empty input, malformed JSON, arrays and null cannot satisfy an object contract. Check that an empty object gets through to field validation while an empty stream fails here.
+
+**9 · Convert a new item request into exactly the fields accepted by the store.**
+
+```js part=build-minimal-http-server-server-mjs
 function validateCreatePayload(body) {
   const allowed = new Set(['name', 'quantity']);
   const unknown = Object.keys(body).filter((k) => !allowed.has(k));
@@ -254,7 +319,24 @@ function validateCreatePayload(body) {
   }
   return { name: body.name.trim(), quantity: body.quantity };
 }
+```
 
+The allowlist catches unexpected keys even when required fields are valid. A string of spaces fails after trimming. Try the limits 0 and 1000001 and trace which reaches create.
+
+::::exercise{id="build-minimal-http-server-server-mjs-10" type="refactoring" title="Adapt the create rules to partial updates"}
+
+Continue `server.mjs` at the current insertion point. Implement validatePatchPayload(body). Reject empty patches and unknown keys with HttpError(400). Apply the same constraints as creation only to present properties and return a normalized patch.
+
+:::hint
+Check Object.keys first so a request cannot silently succeed without changes.
+:::
+
+:::hint
+Build an empty patch. Check field presence separately from field validity for both name and quantity.
+:::
+
+:::solution
+```js part=build-minimal-http-server-server-mjs
 function validatePatchPayload(body) {
   const allowed = new Set(['name', 'quantity']);
   const keys = Object.keys(body);
@@ -281,7 +363,15 @@ function validatePatchPayload(body) {
   }
   return patch;
 }
+```
 
+Trace a quantity-only update and a supplied blank name. The former keeps the old name and the latter fails. Shared field validators can reduce drift, provided the patch still distinguishes absence from invalid input.
+:::
+::::
+
+**11 · Inject the store and size limit once per server. Route the first request by pathname and method.**
+
+```js part=build-minimal-http-server-server-mjs
 export function createServer({ store = new ItemStore(), maxBodyBytes = MAX_BODY_BYTES } = {}) {
   const startedAt = Date.now();
 
@@ -303,7 +393,13 @@ export function createServer({ store = new ItemStore(), maxBodyBytes = MAX_BODY_
           timestamp: new Date().toISOString(),
         });
       }
+```
 
+A base origin lets URL parse relative request targets. A query string should leave /health reachable. Try DELETE on the same path and check that 405 advertises GET.
+
+**12 · Give collection reads and creates separate paths through validation.**
+
+```js part=build-minimal-http-server-server-mjs
       // Route 2: /items (collection)
       if (pathname === '/items') {
         if (method === 'GET') {
@@ -317,7 +413,13 @@ export function createServer({ store = new ItemStore(), maxBodyBytes = MAX_BODY_
         }
         throw new HttpError(405, `Method ${method} not allowed`, { allow: 'GET, POST' });
       }
+```
 
+The create branch awaits the body, validates it and only then stores a record. Use Location from the 201 response for a read. A rejected body must leave the listing unchanged.
+
+**13 · Capture a single identifier and map each store outcome to an HTTP response.**
+
+```js part=build-minimal-http-server-server-mjs
       // Route 3: /items/:id (single item)
       const itemMatch = /^\/items\/([^/]+)$/.exec(pathname);
       if (itemMatch) {
@@ -345,7 +447,13 @@ export function createServer({ store = new ItemStore(), maxBodyBytes = MAX_BODY_
 
         throw new HttpError(405, `Method ${method} not allowed`, { allow: 'GET, PATCH, DELETE' });
       }
+```
 
+The anchored expression excludes extra path segments. A missing record returns 404 even on a repeated delete. Verify a second DELETE leaves state unchanged despite a different response code.
+
+**14 · Centralize error translation and bound the server’s connection lifecycle.**
+
+```js part=build-minimal-http-server-server-mjs
       // Fallback: unknown path
       throw new HttpError(404, `Route ${method} ${pathname} not found`);
     } catch (err) {
@@ -366,6 +474,260 @@ export function createServer({ store = new ItemStore(), maxBodyBytes = MAX_BODY_
   return server;
 }
 ```
+
+Unexpected failures receive a generic 500 while the process logs details locally. Header, whole-request and idle keep-alive timers cover different waits. Run node --check server.mjs now, then exercise the routes below. These timers do not cancel arbitrary handler work.
+
+::::complete-implementation{id="build-minimal-http-server-server-mjs" file="server.mjs" title="server.mjs" assembled="true"}
+```js
+// Filename: server.mjs
+// Dependencies: Node.js 24 built-ins only
+import http from 'node:http';
+import crypto from 'node:crypto';
+
+export const MAX_BODY_BYTES = 16 * 1024; // 16 KiB cap against memory exhaustion
+
+// Custom error carrying an explicit HTTP status code and optional headers
+class HttpError extends Error {
+  constructor(statusCode, message, headers = {}) {
+    super(message);
+    this.statusCode = statusCode;
+    this.headers = headers;
+  }
+}
+// In-memory store (isolated per createServer() instance for clean testing)
+export class ItemStore {
+  constructor() {
+    this.items = new Map();
+  }
+
+  list() {
+    return Array.from(this.items.values());
+  }
+
+  get(id) {
+    return this.items.get(id) ?? null;
+  }
+  create({ name, quantity }) {
+    const now = new Date().toISOString();
+    const item = {
+      id: crypto.randomUUID(),
+      name,
+      quantity,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.items.set(item.id, item);
+    return item;
+  }
+  update(id, patch) {
+    const existing = this.items.get(id);
+    if (!existing) return null;
+
+    const updated = {
+      ...existing,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.quantity !== undefined ? { quantity: patch.quantity } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    this.items.set(id, updated);
+    return updated;
+  }
+  delete(id) {
+    return this.items.delete(id);
+  }
+}
+
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body, 'utf8'),
+    'x-content-type-options': 'nosniff',
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+function sendNoContent(res) {
+  res.writeHead(204, { 'x-content-type-options': 'nosniff' });
+  res.end();
+}
+// Reads and validates a bounded JSON object body from the raw TCP/HTTP stream
+function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
+  return new Promise((resolve, reject) => {
+    const rawContentType = req.headers['content-type'] ?? '';
+    const mediaType = rawContentType.split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') {
+      // Drain incoming stream so keep-alive connection stays clean before rejecting
+      req.resume();
+      return reject(new HttpError(415, 'Content-Type must be application/json'));
+    }
+
+    // Fast-fail if the client honestly declared an oversized Content-Length
+    const declaredLength = Number(req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      req.resume();
+      return reject(new HttpError(413, `Payload exceeds ${maxBytes} byte limit`));
+    }
+    const chunks = [];
+    let totalBytes = 0;
+    let rejected = false;
+
+    req.on('data', (chunk) => {
+      if (rejected) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        rejected = true;
+        req.resume();
+        reject(new HttpError(413, `Payload exceeds ${maxBytes} byte limit`));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (rejected) return;
+      if (totalBytes === 0) {
+        return reject(new HttpError(400, 'Request body must not be empty'));
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        return reject(new HttpError(400, 'Malformed JSON payload'));
+      }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return reject(new HttpError(400, 'JSON body must be an object'));
+      }
+      resolve(parsed);
+    });
+
+    req.on('error', (err) => {
+      if (!rejected) reject(err);
+    });
+  });
+}
+function validateCreatePayload(body) {
+  const allowed = new Set(['name', 'quantity']);
+  const unknown = Object.keys(body).filter((k) => !allowed.has(k));
+  if (unknown.length > 0) {
+    throw new HttpError(400, `Unexpected fields: ${unknown.join(', ')}`);
+  }
+  if (typeof body.name !== 'string' || body.name.trim().length === 0 || body.name.length > 120) {
+    throw new HttpError(400, 'name must be a non-empty string (max 120 characters)');
+  }
+  if (!Number.isInteger(body.quantity) || body.quantity < 0 || body.quantity > 1_000_000) {
+    throw new HttpError(400, 'quantity must be an integer between 0 and 1000000');
+  }
+  return { name: body.name.trim(), quantity: body.quantity };
+}
+function validatePatchPayload(body) {
+  const allowed = new Set(['name', 'quantity']);
+  const keys = Object.keys(body);
+  if (keys.length === 0) {
+    throw new HttpError(400, 'PATCH body must include at least one of: name, quantity');
+  }
+  const unknown = keys.filter((k) => !allowed.has(k));
+  if (unknown.length > 0) {
+    throw new HttpError(400, `Unexpected fields: ${unknown.join(', ')}`);
+  }
+
+  const patch = {};
+  if ('name' in body) {
+    if (typeof body.name !== 'string' || body.name.trim().length === 0 || body.name.length > 120) {
+      throw new HttpError(400, 'name must be a non-empty string (max 120 characters)');
+    }
+    patch.name = body.name.trim();
+  }
+  if ('quantity' in body) {
+    if (!Number.isInteger(body.quantity) || body.quantity < 0 || body.quantity > 1_000_000) {
+      throw new HttpError(400, 'quantity must be an integer between 0 and 1000000');
+    }
+    patch.quantity = body.quantity;
+  }
+  return patch;
+}
+export function createServer({ store = new ItemStore(), maxBodyBytes = MAX_BODY_BYTES } = {}) {
+  const startedAt = Date.now();
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const method = req.method ?? 'GET';
+      // Parse URL safely (req.url is path + query only, so supply a dummy base origin)
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const pathname = url.pathname;
+
+      // Route 1: /health
+      if (pathname === '/health') {
+        if (method !== 'GET') {
+          throw new HttpError(405, `Method ${method} not allowed`, { allow: 'GET' });
+        }
+        return sendJson(res, 200, {
+          status: 'ok',
+          uptimeSeconds: Number(((Date.now() - startedAt) / 1000).toFixed(2)),
+          timestamp: new Date().toISOString(),
+        });
+      }
+      // Route 2: /items (collection)
+      if (pathname === '/items') {
+        if (method === 'GET') {
+          return sendJson(res, 200, { items: store.list() });
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody(req, maxBodyBytes);
+          const validated = validateCreatePayload(body);
+          const created = store.create(validated);
+          return sendJson(res, 201, created, { location: `/items/${created.id}` });
+        }
+        throw new HttpError(405, `Method ${method} not allowed`, { allow: 'GET, POST' });
+      }
+      // Route 3: /items/:id (single item)
+      const itemMatch = /^\/items\/([^/]+)$/.exec(pathname);
+      if (itemMatch) {
+        const id = decodeURIComponent(itemMatch[1]);
+
+        if (method === 'GET') {
+          const item = store.get(id);
+          if (!item) throw new HttpError(404, `Item '${id}' not found`);
+          return sendJson(res, 200, item);
+        }
+
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req, maxBodyBytes);
+          const patch = validatePatchPayload(body);
+          const updated = store.update(id, patch);
+          if (!updated) throw new HttpError(404, `Item '${id}' not found`);
+          return sendJson(res, 200, updated);
+        }
+
+        if (method === 'DELETE') {
+          const existed = store.delete(id);
+          if (!existed) throw new HttpError(404, `Item '${id}' not found`);
+          return sendNoContent(res);
+        }
+
+        throw new HttpError(405, `Method ${method} not allowed`, { allow: 'GET, PATCH, DELETE' });
+      }
+      // Fallback: unknown path
+      throw new HttpError(404, `Route ${method} ${pathname} not found`);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        return sendJson(res, err.statusCode, { error: err.message }, err.headers);
+      }
+      // Never leak raw internal stack traces to untrusted clients
+      console.error('Unhandled server error:', err);
+      return sendJson(res, 500, { error: 'Internal server error' });
+    }
+  });
+
+  // Defensive HTTP timeouts against slow-client / Slowloris resource exhaustion
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 65_000;
+
+  return server;
+}
+```
+::::
 
 ---
 
@@ -504,7 +866,11 @@ Notice how each test suite spins up a fresh `createServer()` bound to ephemeral 
 
 Create `server.test.mjs`:
 
-```js
+**Assembly guide for `server.test.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Start a private listener for this suite with a small body limit and arrange teardown.**
+
+```js part=build-minimal-http-server-server-test-mjs
 // Filename: server.test.mjs
 // Dependencies: Node.js 24 built-ins only
 import { describe, it, before, after } from 'node:test';
@@ -526,7 +892,24 @@ describe('Minimal raw node:http server', () => {
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
   });
+```
 
+Read the port only after binding. Tests share the same store in this suite, so each mutation test should create its own fixture. A missing close can leave Node waiting after assertions pass.
+
+::::exercise{id="build-minimal-http-server-server-test-mjs-2" type="testing-challenge" title="Prove the health contract over HTTP"}
+
+Continue `server.test.mjs` at the current insertion point. Write a node:test case for GET /health using baseUrl. Assert status, JSON type, status value, numeric uptimeSeconds and a parseable timestamp without hardcoding the time.
+
+:::hint
+Use fetch and read the media type before consuming the body once with json().
+:::
+
+:::hint
+Date.parse should produce a number other than NaN. Compare status with ok.
+:::
+
+:::solution
+```js part=build-minimal-http-server-server-test-mjs
   it('GET /health returns 200 OK with liveness metadata', async () => {
     const res = await fetch(`${baseUrl}/health`);
     assert.equal(res.status, 200);
@@ -537,7 +920,15 @@ describe('Minimal raw node:http server', () => {
     assert.equal(typeof data.uptimeSeconds, 'number');
     assert.ok(!Number.isNaN(Date.parse(data.timestamp)));
   });
+```
 
+Change the handler temporarily to omit timestamp. The test must fail even though HTTP still returns 200. Restore it and rerun. Checking shape allows the clock to advance.
+:::
+::::
+
+**3 · Create a fixture and follow its identity through both read paths.**
+
+```js part=build-minimal-http-server-server-test-mjs
   it('full CRUD lifecycle: POST -> GET -> LIST -> PATCH -> DELETE -> 404', async () => {
     // 1. Create
     const createRes = await fetch(`${baseUrl}/items`, {
@@ -564,7 +955,13 @@ describe('Minimal raw node:http server', () => {
     const listData = await listRes.json();
     assert.equal(listData.items.length, 1);
     assert.equal(listData.items[0].id, created.id);
+```
 
+A success response alone could come from an echo handler. The second request checks stored state. Check the normalized name and use the generated identifier to find the record in the list.
+
+**4 · Extend that same case through update, removal and a final negative read.**
+
+```js part=build-minimal-http-server-server-test-mjs
     // 4. Partial update via PATCH
     const patchRes = await fetch(`${baseUrl}/items/${created.id}`, {
       method: 'PATCH',
@@ -585,7 +982,13 @@ describe('Minimal raw node:http server', () => {
     const afterDelRes = await fetch(`${baseUrl}/items/${created.id}`);
     assert.equal(afterDelRes.status, 404);
   });
+```
 
+A partial update must preserve untouched fields. The read after deletion catches implementations that acknowledge a delete without removing anything. Verify it receives 404.
+
+**5 · Distinguish routing errors from media-type and JSON errors.**
+
+```js part=build-minimal-http-server-server-test-mjs
   it('rejects unknown routes with 404 and unsupported methods with 405 + Allow header', async () => {
     const notFound = await fetch(`${baseUrl}/does-not-exist`);
     assert.equal(notFound.status, 404);
@@ -610,7 +1013,13 @@ describe('Minimal raw node:http server', () => {
     });
     assert.equal(badJson.status, 400);
   });
+```
 
+Change one property of the request at a time. Inspect Allow for a known path with an unsupported method. A malformed JSON test needs the correct media type or it only reaches 415.
+
+**6 · Challenge the allowlist and numeric bounds with syntactically valid JSON.**
+
+```js part=build-minimal-http-server-server-test-mjs
   it('blocks mass assignment and invalid field values with 400', async () => {
     const massAssign = await fetch(`${baseUrl}/items`, {
       method: 'POST',
@@ -628,7 +1037,24 @@ describe('Minimal raw node:http server', () => {
     });
     assert.equal(negativeQty.status, 400);
   });
+```
 
+These requests reach the field validator. Remove the unexpected key or correct the quantity independently to isolate each rejection. A successful write here would let the client bypass a domain rule.
+
+::::exercise{id="build-minimal-http-server-server-test-mjs-7" type="testing-challenge" title="Prove that a large request hits the byte budget"}
+
+Continue `server.test.mjs` at the current insertion point. Add an it case sending a JSON item with a name longer than the 512-byte cap. Require 413 and close the suite.
+
+:::hint
+Generate padding with repeat. Provide a valid JSON content type.
+:::
+
+:::hint
+A field-length rejection would be 400. Check the status before interpreting any body.
+:::
+
+:::solution
+```js part=build-minimal-http-server-server-test-mjs
   it('enforces bounded body size and rejects oversized payloads with 413', async () => {
     const hugePayload = JSON.stringify({ name: 'A'.repeat(600), quantity: 1 });
     const res = await fetch(`${baseUrl}/items`, {
@@ -640,6 +1066,143 @@ describe('Minimal raw node:http server', () => {
   });
 });
 ```
+
+Run node --test server.test.mjs. A 400 means the oversized request reached validation. Because fetch can set Content-Length, this test alone cannot prove streaming enforcement. For that, send several chunks with node:http and omit the length.
+:::
+::::
+
+::::complete-implementation{id="build-minimal-http-server-server-test-mjs" file="server.test.mjs" title="server.test.mjs" assembled="true"}
+```js
+// Filename: server.test.mjs
+// Dependencies: Node.js 24 built-ins only
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from './server.mjs';
+
+describe('Minimal raw node:http server', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    // Use a small 512-byte body cap in tests so we can verify 413 fast and cleanly
+    server = createServer({ maxBodyBytes: 512 });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+  it('GET /health returns 200 OK with liveness metadata', async () => {
+    const res = await fetch(`${baseUrl}/health`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
+
+    const data = await res.json();
+    assert.equal(data.status, 'ok');
+    assert.equal(typeof data.uptimeSeconds, 'number');
+    assert.ok(!Number.isNaN(Date.parse(data.timestamp)));
+  });
+  it('full CRUD lifecycle: POST -> GET -> LIST -> PATCH -> DELETE -> 404', async () => {
+    // 1. Create
+    const createRes = await fetch(`${baseUrl}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: '  NVMe Drive 🚀 ', quantity: 5 }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+    assert.ok(created.id);
+    assert.equal(created.name, 'NVMe Drive 🚀');
+    assert.equal(created.quantity, 5);
+    assert.equal(createRes.headers.get('location'), `/items/${created.id}`);
+
+    // 2. Get single item
+    const getRes = await fetch(`${baseUrl}/items/${created.id}`);
+    assert.equal(getRes.status, 200);
+    const fetched = await getRes.json();
+    assert.deepEqual(fetched, created);
+
+    // 3. List collection
+    const listRes = await fetch(`${baseUrl}/items`);
+    assert.equal(listRes.status, 200);
+    const listData = await listRes.json();
+    assert.equal(listData.items.length, 1);
+    assert.equal(listData.items[0].id, created.id);
+    // 4. Partial update via PATCH
+    const patchRes = await fetch(`${baseUrl}/items/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ quantity: 12 }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = await patchRes.json();
+    assert.equal(patched.name, 'NVMe Drive 🚀');
+    assert.equal(patched.quantity, 12);
+
+    // 5. Delete
+    const delRes = await fetch(`${baseUrl}/items/${created.id}`, { method: 'DELETE' });
+    assert.equal(delRes.status, 204);
+    assert.equal(await delRes.text(), '');
+
+    // 6. Confirm deleted returns 404
+    const afterDelRes = await fetch(`${baseUrl}/items/${created.id}`);
+    assert.equal(afterDelRes.status, 404);
+  });
+  it('rejects unknown routes with 404 and unsupported methods with 405 + Allow header', async () => {
+    const notFound = await fetch(`${baseUrl}/does-not-exist`);
+    assert.equal(notFound.status, 404);
+
+    const wrongMethod = await fetch(`${baseUrl}/health`, { method: 'DELETE' });
+    assert.equal(wrongMethod.status, 405);
+    assert.equal(wrongMethod.headers.get('allow'), 'GET');
+  });
+
+  it('rejects non-JSON Content-Type with 415 and malformed JSON with 400', async () => {
+    const wrongType = await fetch(`${baseUrl}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: '{"name":"x","quantity":1}',
+    });
+    assert.equal(wrongType.status, 415);
+
+    const badJson = await fetch(`${baseUrl}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"name": unquoted}',
+    });
+    assert.equal(badJson.status, 400);
+  });
+  it('blocks mass assignment and invalid field values with 400', async () => {
+    const massAssign = await fetch(`${baseUrl}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'forged-id', name: 'Cable', quantity: 2 }),
+    });
+    assert.equal(massAssign.status, 400);
+    const body = await massAssign.json();
+    assert.match(body.error, /Unexpected fields: id/);
+
+    const negativeQty = await fetch(`${baseUrl}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Cable', quantity: -1 }),
+    });
+    assert.equal(negativeQty.status, 400);
+  });
+  it('enforces bounded body size and rejects oversized payloads with 413', async () => {
+    const hugePayload = JSON.stringify({ name: 'A'.repeat(600), quantity: 1 });
+    const res = await fetch(`${baseUrl}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: hugePayload,
+    });
+    assert.equal(res.status, 413);
+  });
+});
+```
+::::
 
 Run the test suite:
 

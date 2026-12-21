@@ -118,7 +118,11 @@ To solidify exact execution order—including normal flow, Guard short-circuitin
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node nestjs-lifecycle-trace-lab.mjs`
 
-```js
+**Assembly guide for `nestjs-lifecycle-trace-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Allocate a trace per invocation and let middleware enrich the response first.**
+
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
 // nestjs-lifecycle-trace-lab.mjs
 
 class HttpException extends Error {
@@ -137,7 +141,24 @@ async function runLifecycle(req, pipeline) {
     trace.push(`Middleware:${mw.name}`);
     await mw.fn(req, res);
   }
+```
 
+The trace records entry order independent of response content. Middleware is outside this simulator’s try block. A failure there will escape this particular filter loop.
+
+::::exercise{id="build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs-2" type="your-turn" title="Stop denied requests at the guard"}
+
+Continue `nestjs-lifecycle-trace-lab.mjs` at the current insertion point. Open a try block. For each guard append Guard: followed by its name to trace. Await canActivate(req) and throw HttpException with 403 on denial. Leave try open.
+
+:::hint
+A promise itself is truthy even if its eventual result is false.
+:::
+
+:::hint
+Await each guard in order. Stop at the first refusal so later work cannot run.
+:::
+
+:::solution
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
   try {
     // 2. Guards (Global -> Controller -> Route)
     for (const guard of pipeline.guards) {
@@ -147,7 +168,15 @@ async function runLifecycle(req, pipeline) {
         throw new HttpException(403, `Forbidden by ${guard.name}`);
       }
     }
+```
 
+Deny a request that also has an invalid title. Expect 403 without pipe entries. Evaluating the body first could expose validation details to callers who lack access.
+:::
+::::
+
+**3 · Delay pipes and handler invocation until interceptors have entered.**
+
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
     // 3. Interceptors (Before: outside-in) -> 4. Pipes -> 5. Handler -> 6. Interceptors (After: inside-out)
     const invokeCore = async () => {
       let transformedBody = req.body;
@@ -168,7 +197,13 @@ async function runLifecycle(req, pipeline) {
         return result;
       };
     }, invokeCore);
+```
 
+Each transformation becomes the next input. Reducing from the right makes the first interceptor outermost. Trace two nested calls on paper and check the order reverses on a normal return.
+
+**4 · Translate a thrown exception once and return the trace even on failure.**
+
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
     res.body = await composed();
   } catch (err) {
     // 7. Exception Filters (Route -> Controller -> Global)
@@ -188,7 +223,199 @@ async function runLifecycle(req, pipeline) {
 
   return { res, trace };
 }
+```
 
+Breaking after the first matching filter prevents multiple responses. Unrecognized errors use a generic 500. In this model the after marker follows a successful await, so it disappears on rejection.
+
+**5 · Supply a request ID, a token check and two wrappers as configuration.**
+
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
+// Assemble a realistic pipeline mirroring NestJS execution order
+const pipeline = {
+  middlewares: [
+    {
+      name: 'RequestId',
+      fn: (req, res) => {
+        res.headers['X-Request-ID'] = 'req-001';
+      },
+    },
+  ],
+  guards: [
+    {
+      name: 'WorkspaceAuthGuard',
+      canActivate: (req) => req.headers.authorization === 'Bearer valid-token',
+    },
+  ],
+  interceptors: [
+    {
+      name: 'GlobalTiming',
+      intercept: async (_req, next) => {
+        const data = await next();
+        return { ...data, meta: { timed: true } };
+      },
+    },
+    {
+      name: 'RouteAudit',
+      intercept: async (_req, next) => await next(),
+    },
+  ],
+```
+
+The hard-coded token and ID are fixtures. Confirm which wrapper adds metadata by following the object returned by next. Real authentication and unique IDs belong in their own providers.
+
+**6 · Normalize input, create the response and define the filter’s matching rule.**
+
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
+  pipes: [
+    {
+      name: 'ValidateTitlePipe',
+      transform: (body) => {
+        if (typeof body?.title !== 'string' || body.title.trim().length === 0) {
+          throw new HttpException(400, 'title must be a non-empty string');
+        }
+        return { title: body.title.trim() };
+      },
+    },
+  ],
+  handler: {
+    name: 'DocumentsController.create',
+    fn: (_req, dto) => ({ id: 'doc-1', title: dto.title }),
+  },
+  exceptionFilters: [
+    {
+      name: 'GlobalHttpExceptionFilter',
+      catch: (err, res) => {
+        if (err instanceof HttpException) {
+          res.statusCode = err.statusCode;
+          res.body = { statusCode: err.statusCode, message: err.message };
+          return true;
+        }
+        return false;
+      },
+    },
+  ],
+};
+```
+
+Whitespace becomes an empty title and fails before creation. An HttpException gives the filter a status it understands. A plain Error falls through to the generic path.
+
+**7 · Run a successful request and one denied before input validation.**
+
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
+// Scenario A: Happy path (all stages execute in exact order)
+const ok = await runLifecycle(
+  { headers: { authorization: 'Bearer valid-token' }, body: { title: '  Spec  ' } },
+  pipeline,
+);
+console.log('Scenario A (200 OK):', ok.res.statusCode, ok.res.body);
+console.log('  Trace:', ok.trace.join(' -> '));
+
+// Scenario B: Guard failure (Interceptors, Pipes, Handler NEVER run)
+const denied = await runLifecycle(
+  { headers: {}, body: { title: 123 } },
+  pipeline,
+);
+console.log('Scenario B (403 Guard):', denied.res.statusCode, denied.res.body);
+console.log('  Trace:', denied.trace.join(' -> '));
+```
+
+Compare the last shared trace entry. The rejected request skips both wrappers and the controller. Check that the accepted title no longer contains surrounding spaces.
+
+::::exercise{id="build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs-8" type="predict-output" title="Predict the inner failure trace"}
+
+Continue `nestjs-lifecycle-trace-lab.mjs` at the current insertion point. Run scenario C with the valid bearer header and an empty title. Before logging status, body and trace, predict which interceptor entries will appear and whether the handler runs.
+
+:::hint
+Keep authorization constant so the request reaches input validation.
+:::
+
+:::hint
+The wrappers have already entered when transform throws. No successful result comes back from next.
+:::
+
+:::solution
+```js part=build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs
+// Scenario C: Pipe validation failure (Handler & post-Interceptors skipped)
+const badInput = await runLifecycle(
+  { headers: { authorization: 'Bearer valid-token' }, body: { title: '' } },
+  pipeline,
+);
+console.log('Scenario C (400 Pipe):', badInput.res.statusCode, badInput.res.body);
+console.log('  Trace:', badInput.trace.join(' -> '));
+```
+
+Expect 400. Both before markers appear, followed by the pipe and filter. Neither handler nor after markers appear. Compare the printed trace with scenario B to locate exactly where execution diverges.
+:::
+::::
+
+::::complete-implementation{id="build-nestjs-request-lifecycle-nestjs-lifecycle-trace-lab-mjs" file="nestjs-lifecycle-trace-lab.mjs" title="nestjs-lifecycle-trace-lab.mjs" assembled="true"}
+```js
+// nestjs-lifecycle-trace-lab.mjs
+
+class HttpException extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+async function runLifecycle(req, pipeline) {
+  const trace = [];
+  const res = { statusCode: 200, headers: {}, body: null };
+
+  // 1. Middleware (always runs first, before NestJS exception filters for unmatched routes)
+  for (const mw of pipeline.middlewares) {
+    trace.push(`Middleware:${mw.name}`);
+    await mw.fn(req, res);
+  }
+  try {
+    // 2. Guards (Global -> Controller -> Route)
+    for (const guard of pipeline.guards) {
+      trace.push(`Guard:${guard.name}`);
+      const allowed = await guard.canActivate(req);
+      if (!allowed) {
+        throw new HttpException(403, `Forbidden by ${guard.name}`);
+      }
+    }
+    // 3. Interceptors (Before: outside-in) -> 4. Pipes -> 5. Handler -> 6. Interceptors (After: inside-out)
+    const invokeCore = async () => {
+      let transformedBody = req.body;
+      for (const pipe of pipeline.pipes) {
+        trace.push(`Pipe:${pipe.name}`);
+        transformedBody = await pipe.transform(transformedBody);
+      }
+      trace.push(`Handler:${pipeline.handler.name}`);
+      return await pipeline.handler.fn(req, transformedBody);
+    };
+
+    // Compose interceptors onion-style around invokeCore
+    const composed = pipeline.interceptors.reduceRight((next, interceptor) => {
+      return async () => {
+        trace.push(`Interceptor:before:${interceptor.name}`);
+        const result = await interceptor.intercept(req, next);
+        trace.push(`Interceptor:after:${interceptor.name}`);
+        return result;
+      };
+    }, invokeCore);
+    res.body = await composed();
+  } catch (err) {
+    // 7. Exception Filters (Route -> Controller -> Global)
+    let handled = false;
+    for (const filter of pipeline.exceptionFilters) {
+      trace.push(`ExceptionFilter:${filter.name}`);
+      if (filter.catch(err, res)) {
+        handled = true;
+        break;
+      }
+    }
+    if (!handled) {
+      res.statusCode = 500;
+      res.body = { statusCode: 500, message: 'Internal Server Error' };
+    }
+  }
+
+  return { res, trace };
+}
 // Assemble a realistic pipeline mirroring NestJS execution order
 const pipeline = {
   middlewares: [
@@ -247,7 +474,6 @@ const pipeline = {
     },
   ],
 };
-
 // Scenario A: Happy path (all stages execute in exact order)
 const ok = await runLifecycle(
   { headers: { authorization: 'Bearer valid-token' }, body: { title: '  Spec  ' } },
@@ -263,7 +489,6 @@ const denied = await runLifecycle(
 );
 console.log('Scenario B (403 Guard):', denied.res.statusCode, denied.res.body);
 console.log('  Trace:', denied.trace.join(' -> '));
-
 // Scenario C: Pipe validation failure (Handler & post-Interceptors skipped)
 const badInput = await runLifecycle(
   { headers: { authorization: 'Bearer valid-token' }, body: { title: '' } },
@@ -272,6 +497,7 @@ const badInput = await runLifecycle(
 console.log('Scenario C (400 Pipe):', badInput.res.statusCode, badInput.res.body);
 console.log('  Trace:', badInput.trace.join(' -> '));
 ```
+::::
 
 **Expected output:**
 

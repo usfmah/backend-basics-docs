@@ -97,7 +97,11 @@ Before using NestJS's `@Injectable()`, let's build a 65-line working IoC contain
 - **Dependencies:** Node.js 24 built-ins only
 - **Command:** `node mini-di-container-lab.mjs`
 
-```js
+**Assembly guide for `mini-di-container-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Separate registration recipes, constructed instances and the current dependency path.**
+
+```js part=build-di-ioc-providers-mini-di-container-lab-mjs
 // mini-di-container-lab.mjs
 
 class MiniContainer {
@@ -116,7 +120,24 @@ class MiniContainer {
   registerFactory(token, factory, deps = []) {
     this.#registry.set(token, { kind: 'factory', factory, deps });
   }
+```
 
+Private fields keep incomplete work invisible outside the container. Registration records dependencies in constructor order without executing the constructors. Register everything before resolving because this cache has no invalidation policy.
+
+::::exercise{id="build-di-ioc-providers-mini-di-container-lab-mjs-2" type="your-turn" title="Protect the resolution path"}
+
+Continue `mini-di-container-lab.mjs` at the current insertion point. Start resolve(token). Return cached values, obtain entry from the registry and throw distinct errors for a missing provider and a token already being resolved. Leave the method open.
+
+:::hint
+Map.has also recognizes cached false or undefined values.
+:::
+
+:::hint
+Test the active set after looking up the recipe. Use String(token) so symbols can appear in diagnostics.
+:::
+
+:::solution
+```js part=build-di-ioc-providers-mini-di-container-lab-mjs
   resolve(token) {
     if (this.#singletons.has(token)) {
       return this.#singletons.get(token);
@@ -128,7 +149,15 @@ class MiniContainer {
     if (this.#resolving.has(token)) {
       throw new Error(`Circular dependency detected while resolving: ${String(token)}`);
     }
+```
 
+Trace A requesting B requesting A. The second A has no cached instance yet but is active, so fail immediately. A missing B should produce a registration error instead. Try both graphs after completing the class.
+:::
+::::
+
+**3 · Build dependencies depth first and cache only successful results.**
+
+```js part=build-di-ioc-providers-mini-di-container-lab-mjs
     this.#resolving.add(token);
     try {
       let instance;
@@ -148,7 +177,13 @@ class MiniContainer {
     }
   }
 }
+```
 
+A class requires new while a factory is called directly. Both receive the recursively resolved arguments. Finally clears the path even on failure. Repeat a lookup after registering a missing dependency to check that a stale cycle error cannot hide the repair.
+
+**4 · Give time and configuration stable runtime identities and keep construction outside the business classes.**
+
+```js part=build-di-ioc-providers-mini-di-container-lab-mjs
 // Application classes using pure constructor injection
 const CLOCK = Symbol('CLOCK');
 const CONFIG = Symbol('CONFIG');
@@ -175,7 +210,13 @@ class HealthController {
     return this.healthService.getHealth();
   }
 }
+```
 
+Two calls to Symbol with the same description create distinct tokens. Reuse these constants when wiring. Check that neither business class needs a container reference.
+
+**5 · Build the production graph and resolve its root twice.**
+
+```js part=build-di-ioc-providers-mini-di-container-lab-mjs
 // 1. Production container wiring
 const prod = new MiniContainer();
 prod.registerValue(CLOCK, { now: () => new Date() });
@@ -187,7 +228,24 @@ const ctrl1 = prod.resolve(HealthController);
 const ctrl2 = prod.resolve(HealthController);
 console.log('1. Same singleton instance reused:', ctrl1 === ctrl2);
 console.log('2. Production response:', ctrl1.handleGet());
+```
 
+The container reaches the clock through the service. Reference equality across two resolutions demonstrates the chosen lifetime. Request-specific state would be unsafe on this shared controller.
+
+::::exercise{id="build-di-ioc-providers-mini-di-container-lab-mjs-6" type="testing-challenge" title="Replace nondeterministic leaves"}
+
+Continue `mini-di-container-lab.mjs` at the current insertion point. Build a fresh test container. Use a clock fixed at 2026-05-01T12:00:00.000Z and configuration named docuflow-test. Reuse both classes, then print handleGet from the resolved controller.
+
+:::hint
+Replace the CLOCK and CONFIG recipes before resolving anything.
+:::
+
+:::hint
+Register both leaves as values. Copy the class dependency arrays from production unchanged.
+:::
+
+:::solution
+```js part=build-di-ioc-providers-mini-di-container-lab-mjs
 // 2. Test container wiring: override only the CLOCK token
 const test = new MiniContainer();
 test.registerValue(CLOCK, { now: () => new Date('2026-05-01T12:00:00.000Z') });
@@ -197,6 +255,108 @@ test.registerClass(HealthController, HealthController, [HealthService]);
 
 console.log('3. Deterministic test response:', test.resolve(HealthController).handleGet());
 ```
+
+Run twice. The test response must stay identical even if production timestamps differ. A fresh container prevents the production singleton from retaining the old clock. This verifies wiring without modifying global time.
+:::
+::::
+
+::::complete-implementation{id="build-di-ioc-providers-mini-di-container-lab-mjs" file="mini-di-container-lab.mjs" title="mini-di-container-lab.mjs" assembled="true"}
+```js
+// mini-di-container-lab.mjs
+
+class MiniContainer {
+  #registry = new Map();
+  #singletons = new Map();
+  #resolving = new Set();
+
+  registerValue(token, value) {
+    this.#registry.set(token, { kind: 'value', value });
+  }
+
+  registerClass(token, TargetClass, deps = []) {
+    this.#registry.set(token, { kind: 'class', TargetClass, deps });
+  }
+
+  registerFactory(token, factory, deps = []) {
+    this.#registry.set(token, { kind: 'factory', factory, deps });
+  }
+  resolve(token) {
+    if (this.#singletons.has(token)) {
+      return this.#singletons.get(token);
+    }
+    const entry = this.#registry.get(token);
+    if (!entry) {
+      throw new Error(`No provider registered for token: ${String(token)}`);
+    }
+    if (this.#resolving.has(token)) {
+      throw new Error(`Circular dependency detected while resolving: ${String(token)}`);
+    }
+    this.#resolving.add(token);
+    try {
+      let instance;
+      if (entry.kind === 'value') {
+        instance = entry.value;
+      } else if (entry.kind === 'class') {
+        const args = entry.deps.map((depToken) => this.resolve(depToken));
+        instance = new entry.TargetClass(...args);
+      } else if (entry.kind === 'factory') {
+        const args = entry.deps.map((depToken) => this.resolve(depToken));
+        instance = entry.factory(...args);
+      }
+      this.#singletons.set(token, instance);
+      return instance;
+    } finally {
+      this.#resolving.delete(token);
+    }
+  }
+}
+// Application classes using pure constructor injection
+const CLOCK = Symbol('CLOCK');
+const CONFIG = Symbol('CONFIG');
+
+class HealthService {
+  constructor(clock, config) {
+    this.clock = clock;
+    this.config = config;
+  }
+  getHealth() {
+    return {
+      status: 'ok',
+      service: this.config.serviceName,
+      timestamp: this.clock.now().toISOString(),
+    };
+  }
+}
+
+class HealthController {
+  constructor(healthService) {
+    this.healthService = healthService;
+  }
+  handleGet() {
+    return this.healthService.getHealth();
+  }
+}
+// 1. Production container wiring
+const prod = new MiniContainer();
+prod.registerValue(CLOCK, { now: () => new Date() });
+prod.registerFactory(CONFIG, () => ({ serviceName: process.env.SERVICE_NAME ?? 'docuflow' }));
+prod.registerClass(HealthService, HealthService, [CLOCK, CONFIG]);
+prod.registerClass(HealthController, HealthController, [HealthService]);
+
+const ctrl1 = prod.resolve(HealthController);
+const ctrl2 = prod.resolve(HealthController);
+console.log('1. Same singleton instance reused:', ctrl1 === ctrl2);
+console.log('2. Production response:', ctrl1.handleGet());
+// 2. Test container wiring: override only the CLOCK token
+const test = new MiniContainer();
+test.registerValue(CLOCK, { now: () => new Date('2026-05-01T12:00:00.000Z') });
+test.registerValue(CONFIG, { serviceName: 'docuflow-test' });
+test.registerClass(HealthService, HealthService, [CLOCK, CONFIG]);
+test.registerClass(HealthController, HealthController, [HealthService]);
+
+console.log('3. Deterministic test response:', test.resolve(HealthController).handleGet());
+```
+::::
 
 **Expected output:**
 

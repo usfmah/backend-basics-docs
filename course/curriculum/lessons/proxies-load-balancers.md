@@ -141,7 +141,11 @@ This single self-contained script:
 
 Save this file as `mini-reverse-proxy.mjs`:
 
-```js
+**Assembly guide for `mini-reverse-proxy.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Make each backend identify itself and echo the forwarding information it actually receives.**
+
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
 // Filename: mini-reverse-proxy.mjs
 // Dependencies: Node.js 24 built-ins only
 import http from 'node:http';
@@ -166,13 +170,36 @@ async function startBackend(name) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { name, server, host: '127.0.0.1', port: server.address().port, healthy: true };
 }
+```
 
+Use different ports but the same response format to isolate routing decisions. Inspect the address returned after listen. Failure to bind means there is no destination to advertise.
+
+**2 · Start two independent listeners and share one selection cursor across requests.**
+
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
 const backendA = await startBackend('backend-A');
 const backendB = await startBackend('backend-B');
 const upstreams = [backendA, backendB];
 
 let rrCursor = 0;
+```
 
+Each new request must see the previous cursor position. Resetting it inside the handler would keep sending traffic to the first healthy instance.
+
+::::exercise{id="build-proxies-load-balancers-mini-reverse-proxy-mjs-3" type="your-turn" title="Skip an unavailable destination"}
+
+Continue `mini-reverse-proxy.mjs` at the current insertion point. Implement pickHealthyUpstream(). Return the next healthy candidate in rotation, or null after one full pass. Avoid an unbounded loop if all entries fail.
+
+:::hint
+Use rrCursor modulo the array length as an index.
+:::
+
+:::hint
+Advance even for a failed candidate. Bound the loop by upstreams.length.
+:::
+
+:::solution
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
 function pickHealthyUpstream() {
   for (let i = 0; i < upstreams.length; i++) {
     const candidate = upstreams[rrCursor % upstreams.length];
@@ -181,7 +208,15 @@ function pickHealthyUpstream() {
   }
   return null;
 }
+```
 
+Trace healthy A and B for four calls, expecting A B A B. Mark A unhealthy and expect B twice. With both down expect null. This strategy gives equal turns even if response times differ.
+:::
+::::
+
+**4 · Forward a bodyless GET to the selected destination and rebuild the peer address from the socket.**
+
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
 // Forward an HTTP request to a specific upstream; rejects on transport error
 function forwardToUpstream(clientReq, upstream) {
   return new Promise((resolve, reject) => {
@@ -208,7 +243,13 @@ function forwardToUpstream(clientReq, upstream) {
     proxyReq.end();
   });
 }
+```
 
+Replacing a supplied forwarding address prevents a direct caller claiming another IP. Host still originates with the client and cannot establish identity. This teaching proxy assumes trusted local destinations and omits production header filtering and upstream deadlines.
+
+**5 · Bound failover attempts and hand the first received response stream to the client.**
+
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
 // The L7 Reverse Proxy / Load Balancer
 const proxy = http.createServer(async (clientReq, clientRes) => {
   for (let attempt = 0; attempt < upstreams.length; attempt++) {
@@ -229,7 +270,13 @@ const proxy = http.createServer(async (clientReq, clientRes) => {
       target.healthy = false;
     }
   }
+```
 
+Before headers arrive a connection error can select a different backend. After headers, a broken stream cannot safely be replaced by a second response. Retrying a write could duplicate effects. Restrict the experiment to harmless reads.
+
+**6 · End an exhausted request with a gateway error and start the proxy.**
+
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
   const errBody = JSON.stringify({ error: '502 Bad Gateway: No healthy upstreams available' });
   clientRes.writeHead(502, {
     'content-type': 'application/json',
@@ -243,7 +290,13 @@ const proxyPort = proxy.address().port;
 const proxyUrl = `http://127.0.0.1:${proxyPort}`;
 console.log(`L7 Reverse Proxy listening on ${proxyUrl}`);
 console.log(`Upstreams: backend-A (:${backendA.port}), backend-B (:${backendB.port})\n`);
+```
 
+A 502 distinguishes failure to obtain a response from an application 404. Stop both backends temporarily to observe the fallback, then restore them for the normal demonstration.
+
+**7 · Log the backend and observed headers from each reply.**
+
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
 async function sendRequest(id, spoofedHeader = false) {
   const headers = spoofedHeader ? { 'x-forwarded-for': '6.6.6.6' } : {};
   const res = await fetch(`${proxyUrl}/items/${id}`, { headers });
@@ -253,7 +306,24 @@ async function sendRequest(id, spoofedHeader = false) {
     `x-forwarded-for=${data.xForwardedFor} | x-forwarded-host=${data.xForwardedHost}`
   );
 }
+```
 
+A forged address tests whether the proxy overwrites incoming metadata. Check the value reported by the destination rather than inspecting only the client’s outgoing request.
+
+::::exercise{id="build-proxies-load-balancers-mini-reverse-proxy-mjs-8" type="testing-challenge" title="Exercise failover at a known cursor position"}
+
+Continue `mini-reverse-proxy.mjs` at the current insertion point. Call sendRequest for IDs 1 through 4 in order, spoofing only the first. Stop A before IDs 5 and 6. Guarantee cleanup of remaining listeners.
+
+:::hint
+Await each request so the cursor sequence is reproducible.
+:::
+
+:::hint
+Wrap backendA.server.close in a promise and wait for its callback. Close B and the proxy in finally.
+:::
+
+:::solution
+```js part=build-proxies-load-balancers-mini-reverse-proxy-mjs
 try {
   console.log('[Phase 1: Both Upstreams Healthy (Round-Robin + Spoof Protection)]');
   await sendRequest(1, true); // Client tries to spoof X-Forwarded-For: 6.6.6.6!
@@ -270,6 +340,135 @@ try {
   backendB.server.close();
 }
 ```
+
+Check that request 1 reports a loopback address, then that requests 5 and 6 both succeed on B. A stays excluded indefinitely in this toy design. Recovery would require a probe or another policy for readmission.
+:::
+::::
+
+::::complete-implementation{id="build-proxies-load-balancers-mini-reverse-proxy-mjs" file="mini-reverse-proxy.mjs" title="mini-reverse-proxy.mjs" assembled="true"}
+```js
+// Filename: mini-reverse-proxy.mjs
+// Dependencies: Node.js 24 built-ins only
+import http from 'node:http';
+
+// Helper: create a tiny backend instance that reports its own name & received forwarding headers
+async function startBackend(name) {
+  const server = http.createServer((req, res) => {
+    const body = JSON.stringify({
+      servedBy: name,
+      path: req.url,
+      seenSocketPeer: req.socket.remoteAddress,
+      xForwardedFor: req.headers['x-forwarded-for'] ?? null,
+      xForwardedHost: req.headers['x-forwarded-host'] ?? null,
+    });
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(body),
+    });
+    res.end(body);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { name, server, host: '127.0.0.1', port: server.address().port, healthy: true };
+}
+const backendA = await startBackend('backend-A');
+const backendB = await startBackend('backend-B');
+const upstreams = [backendA, backendB];
+
+let rrCursor = 0;
+function pickHealthyUpstream() {
+  for (let i = 0; i < upstreams.length; i++) {
+    const candidate = upstreams[rrCursor % upstreams.length];
+    rrCursor += 1;
+    if (candidate.healthy) return candidate;
+  }
+  return null;
+}
+// Forward an HTTP request to a specific upstream; rejects on transport error
+function forwardToUpstream(clientReq, upstream) {
+  return new Promise((resolve, reject) => {
+    // SECURITY: Copy headers, then OVERWRITE forwarding headers from trusted socket metadata
+    const upstreamHeaders = { ...clientReq.headers };
+    upstreamHeaders['x-forwarded-for'] = clientReq.socket.remoteAddress;
+    upstreamHeaders['x-forwarded-proto'] = 'http';
+    upstreamHeaders['x-forwarded-host'] = clientReq.headers.host ?? '';
+    upstreamHeaders.host = `${upstream.host}:${upstream.port}`;
+
+    const proxyReq = http.request(
+      {
+        host: upstream.host,
+        port: upstream.port,
+        method: clientReq.method,
+        path: clientReq.url,
+        headers: upstreamHeaders,
+      },
+      (proxyRes) => resolve(proxyRes)
+    );
+
+    proxyReq.on('error', reject);
+    // For GET requests with no body, end immediately
+    proxyReq.end();
+  });
+}
+// The L7 Reverse Proxy / Load Balancer
+const proxy = http.createServer(async (clientReq, clientRes) => {
+  for (let attempt = 0; attempt < upstreams.length; attempt++) {
+    const target = pickHealthyUpstream();
+    if (!target) break;
+
+    try {
+      const upstreamRes = await forwardToUpstream(clientReq, target);
+      clientRes.writeHead(upstreamRes.statusCode ?? 502, {
+        ...upstreamRes.headers,
+        'x-proxy-upstream': target.name,
+      });
+      upstreamRes.pipe(clientRes);
+      return;
+    } catch (err) {
+      // Passive health check: mark unreachable upstream unhealthy and retry next healthy node
+      console.log(`  [Proxy] Upstream ${target.name} failed (${err.code}); marking unhealthy and failing over`);
+      target.healthy = false;
+    }
+  }
+  const errBody = JSON.stringify({ error: '502 Bad Gateway: No healthy upstreams available' });
+  clientRes.writeHead(502, {
+    'content-type': 'application/json',
+    'content-length': Buffer.byteLength(errBody),
+  });
+  clientRes.end(errBody);
+});
+
+await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+const proxyPort = proxy.address().port;
+const proxyUrl = `http://127.0.0.1:${proxyPort}`;
+console.log(`L7 Reverse Proxy listening on ${proxyUrl}`);
+console.log(`Upstreams: backend-A (:${backendA.port}), backend-B (:${backendB.port})\n`);
+async function sendRequest(id, spoofedHeader = false) {
+  const headers = spoofedHeader ? { 'x-forwarded-for': '6.6.6.6' } : {};
+  const res = await fetch(`${proxyUrl}/items/${id}`, { headers });
+  const data = await res.json();
+  console.log(
+    `  Req #${id} -> HTTP ${res.status} | servedBy=${data.servedBy} | ` +
+    `x-forwarded-for=${data.xForwardedFor} | x-forwarded-host=${data.xForwardedHost}`
+  );
+}
+try {
+  console.log('[Phase 1: Both Upstreams Healthy (Round-Robin + Spoof Protection)]');
+  await sendRequest(1, true); // Client tries to spoof X-Forwarded-For: 6.6.6.6!
+  await sendRequest(2);
+  await sendRequest(3);
+  await sendRequest(4);
+
+  console.log('\n[Phase 2: Stopping backend-A to Simulate Instance Crash]');
+  await new Promise((resolve) => backendA.server.close(resolve));
+  await sendRequest(5);
+  await sendRequest(6);
+} finally {
+  proxy.close();
+  backendB.server.close();
+}
+```
+::::
 
 Run the lab:
 

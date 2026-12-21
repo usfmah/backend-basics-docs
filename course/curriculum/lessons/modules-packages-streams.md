@@ -135,7 +135,11 @@ Let's write a self-contained Node.js 24 script that generates a 10 MB temporary 
 - **Dependencies:** Node.js 24 built-ins only (`node:fs`, `node:fs/promises`, `node:crypto`, `node:zlib`, `node:stream/promises`, `node:os`, `node:path`)
 - **Command:** `node buffers-streams-lab.mjs`
 
-```js
+**Assembly guide for `buffers-streams-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Keep the input and compressed output under a private temporary directory. Import promise-based operations for completion and streams for transport.**
+
+```js part=build-modules-packages-streams-buffers-streams-lab-mjs
 // buffers-streams-lab.mjs
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, open, readFile, rm, stat } from 'node:fs/promises';
@@ -149,7 +153,13 @@ import { join } from 'node:path';
 const workDir = await mkdtemp(join(tmpdir(), 'docuflow-stream-lab-'));
 const srcPath = join(workDir, 'sample.pdf');
 const gzPath = join(workDir, 'sample.pdf.gz');
+```
 
+The two paths must differ or opening the writer could truncate the source. Check the imports distinguish file descriptors from streaming handles. The outer try below owns directory cleanup.
+
+**2 · Write a repeatable fixture without allocating the entire file at once.**
+
+```js part=build-modules-packages-streams-buffers-streams-lab-mjs
 try {
   // 1. Create a 10 MB synthetic file starting with real %PDF- magic bytes
   const fh = await open(srcPath, 'w');
@@ -162,7 +172,24 @@ try {
   } finally {
     await fh.close();
   }
+```
 
+Each awaited write reuses 64 KiB. Expect 160 blocks plus the header under ordinary full writes. The prefix is synthetic, so a successful signature check cannot establish that the document is a valid PDF.
+
+::::exercise{id="build-modules-packages-streams-buffers-streams-lab-mjs-3" type="your-turn" title="Read a five-byte signature"}
+
+Continue `buffers-streams-lab.mjs` at the current insertion point. Allocate headerBuf and open srcPath for reading. Read the first five bytes at offset zero, close on both paths and print hex, ASCII and equality with %PDF-.
+
+:::hint
+Use reader.read(buffer, destinationOffset, length, filePosition).
+:::
+
+:::hint
+Put close in finally and compare Buffer values with equals.
+:::
+
+:::solution
+```js part=build-modules-packages-streams-buffers-streams-lab-mjs
   // 2. Inspect first 5 bytes using Buffer (magic-byte check without loading whole file)
   const headerBuf = Buffer.alloc(5);
   const reader = await open(srcPath, 'r');
@@ -174,7 +201,26 @@ try {
   console.log('1. Leading 5 bytes (hex):', headerBuf.toString('hex'));
   console.log('2. Leading 5 bytes (ascii):', headerBuf.toString('ascii'));
   console.log('3. Matches %PDF- header:', headerBuf.equals(Buffer.from('%PDF-')));
+```
 
+Expect 255044462d and true. A shorter input can return fewer bytes, so a general reader should also inspect bytesRead. A prefix test is cheap enough to run before a full scan.
+:::
+::::
+
+::::exercise{id="build-modules-packages-streams-buffers-streams-lab-mjs-4" type="your-turn" title="Insert a transparent counting stage"}
+
+Continue `buffers-streams-lab.mjs` at the current insertion point. Create a SHA-256 streamHash, a chunksSeen counter and a Transform named tapHash. Update both once per input chunk and forward the original bytes unchanged.
+
+:::hint
+A transform receives chunk, encoding and a callback.
+:::
+
+:::hint
+Pass null as the error and chunk as the result. Omitting the callback stalls the stream.
+:::
+
+:::solution
+```js part=build-modules-packages-streams-buffers-streams-lab-mjs
   // 3. Stream-hash + gzip in a single pass via pipeline()
   const streamHash = createHash('sha256');
   let chunksSeen = 0;
@@ -186,7 +232,15 @@ try {
       callback(null, chunk);
     },
   });
+```
 
+The hash observes source bytes before compression. Moving the tap downstream would measure a different object. Confirm with the independent digest below. An empty compressed result despite a matching digest suggests the tap swallowed its input.
+:::
+::::
+
+**5 · Connect the stages and finalize the digest only after pipeline resolves.**
+
+```js part=build-modules-packages-streams-buffers-streams-lab-mjs
   const beforeStreamRss = process.memoryUsage().rss;
   await pipeline(
     createReadStream(srcPath, { highWaterMark: 64 * 1024 }),
@@ -196,7 +250,13 @@ try {
   );
   const afterStreamRss = process.memoryUsage().rss;
   const streamDigest = streamHash.digest('hex');
+```
 
+The promise represents the whole chain. A failed destination rejects it and tears down the streams. Compare memory before and after with caution because two samples cannot measure peak allocation.
+
+**6 · Check the streaming answer against a buffered read and remove the fixture.**
+
+```js part=build-modules-packages-streams-buffers-streams-lab-mjs
   // 4. Verify digest matches buffered full-file read
   const fullBuffer = await readFile(srcPath);
   const bufferedDigest = createHash('sha256').update(fullBuffer).digest('hex');
@@ -216,6 +276,87 @@ try {
   await rm(workDir, { recursive: true, force: true });
 }
 ```
+
+A second full read is affordable only for this bounded test. Expect matching digests and a tiny gzip result from repeated A bytes. Random data would change the compression ratio even with the same chunk size.
+
+::::complete-implementation{id="build-modules-packages-streams-buffers-streams-lab-mjs" file="buffers-streams-lab.mjs" title="buffers-streams-lab.mjs" assembled="true"}
+```js
+// buffers-streams-lab.mjs
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdtemp, open, readFile, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createGzip } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const workDir = await mkdtemp(join(tmpdir(), 'docuflow-stream-lab-'));
+const srcPath = join(workDir, 'sample.pdf');
+const gzPath = join(workDir, 'sample.pdf.gz');
+try {
+  // 1. Create a 10 MB synthetic file starting with real %PDF- magic bytes
+  const fh = await open(srcPath, 'w');
+  try {
+    await fh.write(Buffer.from('%PDF-1.7\n', 'utf8'));
+    const chunk = Buffer.alloc(64 * 1024, 0x41); // 64 KB of 'A'
+    for (let i = 0; i < 160; i++) {
+      await fh.write(chunk);
+    }
+  } finally {
+    await fh.close();
+  }
+  // 2. Inspect first 5 bytes using Buffer (magic-byte check without loading whole file)
+  const headerBuf = Buffer.alloc(5);
+  const reader = await open(srcPath, 'r');
+  try {
+    await reader.read(headerBuf, 0, 5, 0);
+  } finally {
+    await reader.close();
+  }
+  console.log('1. Leading 5 bytes (hex):', headerBuf.toString('hex'));
+  console.log('2. Leading 5 bytes (ascii):', headerBuf.toString('ascii'));
+  console.log('3. Matches %PDF- header:', headerBuf.equals(Buffer.from('%PDF-')));
+  // 3. Stream-hash + gzip in a single pass via pipeline()
+  const streamHash = createHash('sha256');
+  let chunksSeen = 0;
+
+  const tapHash = new Transform({
+    transform(chunk, _encoding, callback) {
+      chunksSeen += 1;
+      streamHash.update(chunk);
+      callback(null, chunk);
+    },
+  });
+  const beforeStreamRss = process.memoryUsage().rss;
+  await pipeline(
+    createReadStream(srcPath, { highWaterMark: 64 * 1024 }),
+    tapHash,
+    createGzip(),
+    createWriteStream(gzPath),
+  );
+  const afterStreamRss = process.memoryUsage().rss;
+  const streamDigest = streamHash.digest('hex');
+  // 4. Verify digest matches buffered full-file read
+  const fullBuffer = await readFile(srcPath);
+  const bufferedDigest = createHash('sha256').update(fullBuffer).digest('hex');
+
+  const srcStat = await stat(srcPath);
+  const gzStat = await stat(gzPath);
+
+  console.log('4. Source bytes:', srcStat.size, '| Gzipped bytes:', gzStat.size);
+  console.log('5. Chunks processed (64 KB each):', chunksSeen);
+  console.log('6. Stream vs Buffered SHA-256 match:', streamDigest === bufferedDigest);
+  console.log('7. SHA-256 (first 16 hex chars):', streamDigest.slice(0, 16));
+  console.log(
+    '8. RSS delta during streaming (KB):',
+    Math.round((afterStreamRss - beforeStreamRss) / 1024),
+  );
+} finally {
+  await rm(workDir, { recursive: true, force: true });
+}
+```
+::::
 
 **Expected output (RSS delta varies slightly by OS allocator):**
 

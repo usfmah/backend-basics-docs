@@ -169,7 +169,11 @@ This script runs three self-contained local demonstrations:
 
 Save this file as `tcp-framing-and-udp-lab.mjs`:
 
-```js
+**Assembly guide for `tcp-framing-and-udp-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Share identical messages between a stream socket and a datagram socket.**
+
+```js part=build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs
 // Filename: tcp-framing-and-udp-lab.mjs
 // Dependencies: Node.js 24 built-ins only
 import net from 'node:net';
@@ -180,7 +184,13 @@ const MESSAGES = [
   JSON.stringify({ id: 2, action: 'doc.upload' }),
   JSON.stringify({ id: 3, action: 'doc.index' }),
 ];
+```
 
+The array records application intent. Count its elements and compare that count separately with write calls, receive events and decoded records.
+
+**2 · Send adjacent JSON strings without a delimiter as the control experiment.**
+
+```js part=build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs
 // ============================================================================
 // PART 1: Unframed TCP — observing byte-stream coalescing
 // ============================================================================
@@ -206,7 +216,24 @@ await new Promise((resolve) => {
     });
   });
 });
+```
 
+TCP preserves byte order. The number of callbacks depends on buffering. Even if you see three chunks once, repeat the run before treating a callback as a boundary.
+
+::::exercise{id="build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs-3" type="your-turn" title="Encode a portable length prefix"}
+
+Continue `tcp-framing-and-udp-lab.mjs` at the current insertion point. Introduce part two and implement encodeFrame(text). Return a single Buffer holding an unsigned four-byte big-endian byte count followed by the UTF-8 payload.
+
+:::hint
+Encode text before measuring its length.
+:::
+
+:::hint
+Use Buffer.alloc(4), writeUInt32BE at offset zero, then Buffer.concat.
+:::
+
+:::solution
+```js part=build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs
 // ============================================================================
 // PART 2: TCP With 4-Byte Length-Prefixed Framing (handles coalescing & splitting)
 // ============================================================================
@@ -218,7 +245,15 @@ function encodeFrame(text) {
   header.writeUInt32BE(payload.length, 0);
   return Buffer.concat([header, payload]);
 }
+```
 
+The reader and writer must agree on byte order and exclude the header from the count. Check encodeFrame('é').toString('hex') against 00000002c3a9. A JavaScript character count would truncate this record.
+:::
+::::
+
+**4 · Keep an incomplete suffix for each connection and consume every full frame.**
+
+```js part=build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs
 await new Promise((resolve) => {
   const decodedMessages = [];
   const server = net.createServer((socket) => {
@@ -235,7 +270,13 @@ await new Promise((resolve) => {
         buffer = buffer.subarray(4 + frameLen);
       }
     });
+```
 
+Trace a header split after two bytes. The loop waits for four before reading a length and leaves partial payloads intact. Real peers need a length limit, malformed JSON handling and a check for trailing bytes at EOF.
+
+**5 · Stress the decoder with writes that cross record boundaries.**
+
+```js part=build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs
     socket.on('end', () => {
       console.log(`  Decoded ${decodedMessages.length} exact JSON messages despite adversarial 7-byte slicing:`);
       for (const obj of decodedMessages) {
@@ -256,7 +297,13 @@ await new Promise((resolve) => {
     });
   });
 });
+```
 
+Seven-byte writes change the sender’s segmentation, with no guarantee of matching receive events. Check that all IDs decode in order and that the server closes after the client ends.
+
+**6 · Collect UDP datagrams individually and release both sockets after the expected count.**
+
+```js part=build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs
 // ============================================================================
 // PART 3: UDP — message boundaries preserved without handshake
 // ============================================================================
@@ -277,7 +324,24 @@ await new Promise((resolve) => {
       receiver.close(resolve);
     }
   });
+```
 
+Each message event describes a single datagram. Packet loss can leave this small loopback example waiting forever. Stop it with Ctrl+C if necessary. A robust receiver needs a deadline.
+
+::::exercise{id="build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs-7" type="your-turn" title="Preserve message boundaries at the sender"}
+
+Continue `tcp-framing-and-udp-lab.mjs` at the current insertion point. Bind receiver to an ephemeral IPv4 loopback port. Send every entry of MESSAGES as its own UTF-8 datagram using sender. Finish the enclosing promise setup.
+
+:::hint
+The address becomes available inside the bind callback.
+:::
+
+:::hint
+Use sender.send(buffer, port, host) once per message. The receiver already owns completion.
+:::
+
+:::solution
+```js part=build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs
   receiver.bind(0, '127.0.0.1', () => {
     const { port } = receiver.address();
     for (const msg of MESSAGES) {
@@ -286,6 +350,124 @@ await new Promise((resolve) => {
   });
 });
 ```
+
+Compare the printed lengths with Buffer.byteLength for each string. Joining before sending would produce a single datagram and leave the count short. No ordering or delivery guarantee follows from a successful local run.
+:::
+::::
+
+::::complete-implementation{id="build-protocol-layers-tcp-udp-tcp-framing-and-udp-lab-mjs" file="tcp-framing-and-udp-lab.mjs" title="tcp-framing-and-udp-lab.mjs" assembled="true"}
+```js
+// Filename: tcp-framing-and-udp-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import net from 'node:net';
+import dgram from 'node:dgram';
+
+const MESSAGES = [
+  JSON.stringify({ id: 1, action: 'doc.create' }),
+  JSON.stringify({ id: 2, action: 'doc.upload' }),
+  JSON.stringify({ id: 3, action: 'doc.index' }),
+];
+// ============================================================================
+// PART 1: Unframed TCP — observing byte-stream coalescing
+// ============================================================================
+console.log('[Part 1: Raw TCP Without Framing]');
+await new Promise((resolve) => {
+  const chunksReceived = [];
+  const server = net.createServer((socket) => {
+    socket.on('data', (chunk) => chunksReceived.push(chunk.toString('utf8')));
+    socket.on('end', () => {
+      console.log(`  Client called write() : ${MESSAGES.length} times`);
+      console.log(`  Server got data events: ${chunksReceived.length}`);
+      chunksReceived.forEach((c, idx) => console.log(`    chunk[${idx}]: ${c}`));
+      server.close(resolve);
+    });
+  });
+
+  server.listen(0, '127.0.0.1', () => {
+    const client = net.createConnection({ host: '127.0.0.1', port: server.address().port }, () => {
+      for (const msg of MESSAGES) {
+        client.write(msg);
+      }
+      client.end();
+    });
+  });
+});
+// ============================================================================
+// PART 2: TCP With 4-Byte Length-Prefixed Framing (handles coalescing & splitting)
+// ============================================================================
+console.log('\n[Part 2: TCP With 4-Byte Length-Prefixed Framing]');
+
+function encodeFrame(text) {
+  const payload = Buffer.from(text, 'utf8');
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(payload.length, 0);
+  return Buffer.concat([header, payload]);
+}
+await new Promise((resolve) => {
+  const decodedMessages = [];
+  const server = net.createServer((socket) => {
+    let buffer = Buffer.alloc(0);
+
+    socket.on('data', (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      // Loop because one chunk may contain multiple complete frames!
+      while (buffer.length >= 4) {
+        const frameLen = buffer.readUInt32BE(0);
+        if (buffer.length < 4 + frameLen) break; // Wait for remaining bytes
+        const payload = buffer.subarray(4, 4 + frameLen).toString('utf8');
+        decodedMessages.push(JSON.parse(payload));
+        buffer = buffer.subarray(4 + frameLen);
+      }
+    });
+    socket.on('end', () => {
+      console.log(`  Decoded ${decodedMessages.length} exact JSON messages despite adversarial 7-byte slicing:`);
+      for (const obj of decodedMessages) {
+        console.log(`    id=${obj.id}, action=${obj.action}`);
+      }
+      server.close(resolve);
+    });
+  });
+
+  server.listen(0, '127.0.0.1', () => {
+    const client = net.createConnection({ host: '127.0.0.1', port: server.address().port }, () => {
+      // Combine all 3 framed messages, then intentionally slice into arbitrary 7-byte network chunks!
+      const wireBytes = Buffer.concat(MESSAGES.map(encodeFrame));
+      for (let offset = 0; offset < wireBytes.length; offset += 7) {
+        client.write(wireBytes.subarray(offset, offset + 7));
+      }
+      client.end();
+    });
+  });
+});
+// ============================================================================
+// PART 3: UDP — message boundaries preserved without handshake
+// ============================================================================
+console.log('\n[Part 3: UDP Datagram Boundaries (node:dgram)]');
+await new Promise((resolve) => {
+  const receiver = dgram.createSocket('udp4');
+  const sender = dgram.createSocket('udp4');
+  const received = [];
+
+  receiver.on('message', (msg, rinfo) => {
+    received.push({ text: msg.toString('utf8'), bytes: msg.length, fromPort: rinfo.port });
+    if (received.length === MESSAGES.length) {
+      console.log(`  Received ${received.length} distinct datagrams:`);
+      received.forEach((d, idx) => {
+        console.log(`    datagram[${idx}] (${d.bytes}B from :${d.fromPort}): ${d.text}`);
+      });
+      sender.close();
+      receiver.close(resolve);
+    }
+  });
+  receiver.bind(0, '127.0.0.1', () => {
+    const { port } = receiver.address();
+    for (const msg of MESSAGES) {
+      sender.send(Buffer.from(msg, 'utf8'), port, '127.0.0.1');
+    }
+  });
+});
+```
+::::
 
 Run the experiment:
 

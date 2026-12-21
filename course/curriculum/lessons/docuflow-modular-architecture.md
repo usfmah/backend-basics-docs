@@ -269,6 +269,84 @@ Before moving on to Module 3 ([DocuFlow Milestone 2: Workspace-Scoped Document C
 
 Create `test/helpers/create-test-app.ts` so every test suite across Milestones 1–10 can boot DocuFlow cleanly, apply identical production setup (`configureApp`), and optionally override any NestJS provider token:
 
+**Assembly guide for `test/helpers/create-test-app.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Expose a small harness contract to tests. Keep the framework builder private.**
+
+```ts part=build-docuflow-modular-architecture-test-helpers-create-test-app-ts
+import 'reflect-metadata';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { AppModule } from '../../dist/app.module.js';
+import { configureApp } from '../../dist/app.setup.js';
+
+export interface ProviderOverride {
+  token: unknown;
+  useValue: unknown;
+}
+
+export interface TestAppContext {
+  app: NestExpressApplication;
+  http: ReturnType<typeof request>;
+  close: () => Promise<void>;
+}
+```
+
+Imports from dist preserve class and symbol identities. A second source copy could produce different tokens. The close callback gives each test ownership of cleanup.
+
+::::exercise{id="build-docuflow-modular-architecture-test-helpers-create-test-app-ts-2" type="your-turn" title="Override dependencies before compilation"}
+
+Continue `test/helpers/create-test-app.ts` at the current insertion point. Start createTestApp with optional ProviderOverride[] defaulting to empty. Import AppModule into a TestingModuleBuilder and apply every useValue replacement. Leave the function open.
+
+:::hint
+Call Test.createTestingModule with an imports array.
+:::
+
+:::hint
+For each override chain overrideProvider(token).useValue(value) on the builder.
+:::
+
+:::solution
+```ts part=build-docuflow-modular-architecture-test-helpers-create-test-app-ts
+export async function createTestApp(
+  overrides: ProviderOverride[] = [],
+): Promise<TestAppContext> {
+  let builder: TestingModuleBuilder = Test.createTestingModule({
+    imports: [AppModule],
+  });
+
+  for (const override of overrides) {
+    builder = builder.overrideProvider(override.token).useValue(override.useValue);
+  }
+```
+
+Compilation constructs the graph. Replacing a value after that point could leave already constructed services holding the original dependency. Check the zero-override case through the updated health suite below.
+:::
+::::
+
+**3 · Create an application from the compiled graph and apply shared setup before initialization.**
+
+```ts part=build-docuflow-modular-architecture-test-helpers-create-test-app-ts
+  const moduleRef = await builder.compile();
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
+    logger: false,
+  });
+
+  configureApp(app);
+  await app.init();
+
+  return {
+    app,
+    http: request(app.getHttpServer()),
+    close: () => app.close(),
+  };
+}
+```
+
+The returned client exercises the same configuration as production. Inspect the header check after moving setup. A failure may indicate the harness skipped configureApp even when DI works.
+
+::::complete-implementation{id="build-docuflow-modular-architecture-test-helpers-create-test-app-ts" file="test/helpers/create-test-app.ts" title="create-test-app.ts" assembled="true"}
 ```ts
 import 'reflect-metadata';
 import { Test, type TestingModuleBuilder } from '@nestjs/testing';
@@ -287,7 +365,6 @@ export interface TestAppContext {
   http: ReturnType<typeof request>;
   close: () => Promise<void>;
 }
-
 export async function createTestApp(
   overrides: ProviderOverride[] = [],
 ): Promise<TestAppContext> {
@@ -298,7 +375,6 @@ export async function createTestApp(
   for (const override of overrides) {
     builder = builder.overrideProvider(override.token).useValue(override.useValue);
   }
-
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({
     logger: false,
@@ -314,6 +390,7 @@ export async function createTestApp(
   };
 }
 ```
+::::
 
 Notice how `createTestApp()` scales effortlessly:
 - Pass `[]` (no overrides) for full end-to-end integration tests.
@@ -369,7 +446,11 @@ describe('GET /health (default production providers)', () => {
 
 This test imports the exact compiled `Symbol` tokens and `HealthService` class from `dist/` and proves two distinct levels of dependency override:
 
-```ts
+**Assembly guide for `test/health.di.spec.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Inject a fixed clock and application metadata while leaving the real service in place.**
+
+```ts part=build-docuflow-modular-architecture-test-health-di-spec-ts
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from './helpers/create-test-app.js';
 import { APP_METADATA, SYSTEM_CLOCK } from '../dist/common/tokens.js';
@@ -395,7 +476,24 @@ describe('Dependency Injection & Provider Overrides', () => {
         },
       },
     ]);
+```
 
+Choosing visibly different values for every field catches partial overrides. A clock returning a Date must still be converted to its serialized representation by the real service.
+
+::::exercise{id="build-docuflow-modular-architecture-test-health-di-spec-ts-2" type="testing-challenge" title="Assert the entire deterministic response"}
+
+Continue `test/health.di.spec.ts` at the current insertion point. Request GET /health from ctx.http, assert 200 and compare every field with the fixed metadata, ISO timestamp, uptime and ok status. Close the context even if an assertion fails and end this case.
+
+:::hint
+Use toEqual because all fields are now controlled.
+:::
+
+:::hint
+Put await ctx.close() inside finally. Use the timestamp string rather than a Date instance.
+:::
+
+:::solution
+```ts part=build-docuflow-modular-architecture-test-health-di-spec-ts
     try {
       const res = await ctx.http.get('/health').expect(200);
       expect(res.body).toEqual({
@@ -410,7 +508,15 @@ describe('Dependency Injection & Provider Overrides', () => {
       await ctx.close();
     }
   });
+```
 
+Run npm test after finishing this suite. Changing uptime in only the fake should fail precisely this assertion. A real service remains in the path, so a failure can reveal mapping logic as well as wiring.
+:::
+::::
+
+**3 · Move the replacement boundary up one layer to isolate the controller.**
+
+```ts part=build-docuflow-modular-architecture-test-health-di-spec-ts
   it('replaces an entire class provider (HealthService) through NestJS DI', async () => {
     const stubHealthService = {
       getHealth: () => ({
@@ -437,6 +543,77 @@ describe('Dependency Injection & Provider Overrides', () => {
   });
 });
 ```
+
+The service stub makes its two distinctive fields observable over HTTP. A passing case proves delegation and serialization but cannot prove the real service uses the clock. Keep both tests and verify both run.
+
+::::complete-implementation{id="build-docuflow-modular-architecture-test-health-di-spec-ts" file="test/health.di.spec.ts" title="health.di.spec.ts" assembled="true"}
+```ts
+import { describe, expect, it } from 'vitest';
+import { createTestApp } from './helpers/create-test-app.js';
+import { APP_METADATA, SYSTEM_CLOCK } from '../dist/common/tokens.js';
+import { HealthService } from '../dist/health/health.service.js';
+
+describe('Dependency Injection & Provider Overrides', () => {
+  it('replaces leaf Symbol tokens (SYSTEM_CLOCK and APP_METADATA) deterministically', async () => {
+    const fixedDate = new Date('2026-07-04T12:30:00.000Z');
+    const ctx = await createTestApp([
+      {
+        token: SYSTEM_CLOCK,
+        useValue: {
+          now: () => fixedDate,
+          uptimeSeconds: () => 4242,
+        },
+      },
+      {
+        token: APP_METADATA,
+        useValue: {
+          service: 'docuflow-staging',
+          version: '9.9.9-test',
+          environment: 'test',
+        },
+      },
+    ]);
+    try {
+      const res = await ctx.http.get('/health').expect(200);
+      expect(res.body).toEqual({
+        status: 'ok',
+        service: 'docuflow-staging',
+        uptimeSeconds: 4242,
+        timestamp: '2026-07-04T12:30:00.000Z',
+        version: '9.9.9-test',
+        environment: 'test',
+      });
+    } finally {
+      await ctx.close();
+    }
+  });
+  it('replaces an entire class provider (HealthService) through NestJS DI', async () => {
+    const stubHealthService = {
+      getHealth: () => ({
+        status: 'ok' as const,
+        service: 'stubbed-service',
+        uptimeSeconds: 0,
+        timestamp: '2026-01-01T00:00:00.000Z',
+        version: '0.0.0',
+        environment: 'stub',
+      }),
+    };
+
+    const ctx = await createTestApp([
+      { token: HealthService, useValue: stubHealthService },
+    ]);
+
+    try {
+      const res = await ctx.http.get('/health').expect(200);
+      expect(res.body.service).toBe('stubbed-service');
+      expect(res.body.environment).toBe('stub');
+    } finally {
+      await ctx.close();
+    }
+  });
+});
+```
+::::
 
 ## Step 6: Build and Verify Everything
 

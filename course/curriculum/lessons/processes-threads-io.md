@@ -196,7 +196,11 @@ This experiment runs three benchmarks inside a single script while a background 
 
 Save the following file as `cpu-vs-io-bench.mjs`:
 
-```js
+**Assembly guide for `cpu-vs-io-bench.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Load the same module in the main thread and each worker. Separate the CPU loop from benchmark coordination.**
+
+```js part=build-processes-threads-io-cpu-vs-io-bench-mjs
 // Filename: cpu-vs-io-bench.mjs
 // Dependencies: Node.js 24 built-ins only
 import crypto from 'node:crypto';
@@ -218,7 +222,13 @@ if (!isMainThread) {
   parentPort.postMessage({ pid: process.pid, result });
   process.exit(0);
 }
+```
 
+The worker reads a private copy of its parameters and posts the result to its parent. It must exit before the coordination code or each worker could spawn another generation. Check the branch with isMainThread set to false.
+
+**2 · Measure scheduling delays with a heartbeat independent of the workload.**
+
+```js part=build-processes-threads-io-cpu-vs-io-bench-mjs
 // Measure how severely the main thread is delayed while work executes
 function startLagMonitor() {
   let maxLagMs = 0;
@@ -236,7 +246,24 @@ function startLagMonitor() {
     },
   };
 }
+```
 
+A 20 ms timer gives a lower bound on when a callback can run. Subtract that interval from the observed gap. Stopping clears a live handle, but any overdue callback still waiting in the queue would be lost.
+
+::::exercise{id="build-processes-threads-io-cpu-vs-io-bench-mjs-3" type="your-turn" title="Adapt a callback to a promise"}
+
+Continue `cpu-vs-io-bench.mjs` at the current insertion point. Define TASKS as 8 and ITERATIONS as 120000. Implement pbkdf2Async(i) returning a promise for a 32-byte key. Use crypto.pbkdf2 with password-i, static-salt and sha256 for this synthetic benchmark.
+
+:::hint
+Pass the password string, salt, iteration count, key length and digest in order.
+:::
+
+:::hint
+The final argument is a callback receiving error then key. Only resolve on success.
+:::
+
+:::solution
+```js part=build-processes-threads-io-cpu-vs-io-bench-mjs
 const TASKS = 8;
 const ITERATIONS = 120_000;
 
@@ -248,7 +275,15 @@ function pbkdf2Async(i) {
     });
   });
 }
+```
 
+Rejecting passes errors to the batch await. Resolving too early would time submission alone. Temporarily use console.log((await pbkdf2Async(0)).length) after this definition and expect 32. Never reuse this benchmark salt for accounts.
+:::
+::::
+
+**4 · Time an entire batch while the main thread remains available for heartbeats.**
+
+```js part=build-processes-threads-io-cpu-vs-io-bench-mjs
 console.log(`Process PID: ${process.pid}`);
 console.log(`Available CPU cores: ${os.availableParallelism()}\n`);
 
@@ -263,7 +298,24 @@ console.log(`Available CPU cores: ${os.availableParallelism()}\n`);
   console.log(`  Wall-clock time : ${elapsed} ms`);
   console.log(`  Max event lag   : ${maxLag} ms (main thread stayed responsive!)\n`);
 }
+```
 
+Array.from submits all tasks before Promise.all waits. The native pool determines concurrency. Compare elapsed time and lag separately because a queued task can be slow even with a responsive main thread.
+
+::::exercise{id="build-processes-threads-io-cpu-vs-io-bench-mjs-5" type="find-the-bug" title="Expose a missing measurement"}
+
+Continue `cpu-vs-io-bench.mjs` at the current insertion point. The flawed sequence runs eight synchronous derivations and immediately calls monitor.stop(). Why can it print zero? Build the synchronous comparison with the same parameters, measuring elapsed time before letting the overdue heartbeat run.
+
+:::hint
+No callback can interrupt a synchronous loop on this thread.
+:::
+
+:::hint
+After recording the elapsed time, await a 20 ms timer before stopping the monitor. Awaiting an already resolved promise only schedules a microtask.
+:::
+
+:::solution
+```js part=build-processes-threads-io-cpu-vs-io-bench-mjs
 // --- Test 2: Synchronous CPU-bound work blocking the main thread ---
 {
   const monitor = startLagMonitor();
@@ -272,12 +324,21 @@ console.log(`Available CPU cores: ${os.availableParallelism()}\n`);
     crypto.pbkdf2Sync(`password-${i}`, 'static-salt', ITERATIONS, 32, 'sha256');
   }
   const elapsed = (performance.now() - start).toFixed(1);
+  await new Promise(resolve => setTimeout(resolve, 20));
   const maxLag = monitor.stop();
   console.log(`[Test 2: Sync Blocking pbkdf2Sync x${TASKS}]`);
   console.log(`  Wall-clock time : ${elapsed} ms`);
   console.log(`  Max event lag   : ${maxLag} ms (heartbeat timer froze completely!)\n`);
 }
+```
 
+Run once with the added timeout and once without. When the loop lasts longer than 20 ms, the original can miss the whole stall. The revised sample includes scheduling noise, so compare orders of magnitude across runs.
+:::
+::::
+
+**6 · Establish a sequential baseline for identical JavaScript loop counts.**
+
+```js part=build-processes-threads-io-cpu-vs-io-bench-mjs
 // --- Test 3: Sequential JS CPU loop vs Parallel Worker Threads ---
 const WORK_UNITS = 4;
 const LOOP_COUNT = 80_000_000;
@@ -289,7 +350,13 @@ const LOOP_COUNT = 80_000_000;
   console.log(`[Test 3a: Sequential JS CPU Loop x${WORK_UNITS}]`);
   console.log(`  Wall-clock time : ${seqMs} ms`);
 }
+```
 
+Using the same work per unit controls the total operations. Record this duration before launching workers. Faster CPU clocks or runtime optimizations can change the result.
+
+**7 · Assign each unit to a worker and wait for the replies.**
+
+```js part=build-processes-threads-io-cpu-vs-io-bench-mjs
 {
   const monitor = startLagMonitor();
   const start = performance.now();
@@ -313,6 +380,123 @@ const LOOP_COUNT = 80_000_000;
   console.log(`  All workers shared parent PID (${process.pid}): ${samePid}`);
 }
 ```
+
+Compare PIDs and elapsed times. A common PID identifies a shared process. Startup and limited cores can erase any speedup. A failed worker must reject the wait or the benchmark can hang.
+
+::::complete-implementation{id="build-processes-threads-io-cpu-vs-io-bench-mjs" file="cpu-vs-io-bench.mjs" title="cpu-vs-io-bench.mjs" assembled="true"}
+```js
+// Filename: cpu-vs-io-bench.mjs
+// Dependencies: Node.js 24 built-ins only
+import crypto from 'node:crypto';
+import os from 'node:os';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { performance } from 'node:perf_hooks';
+
+// Pure CPU-bound work for worker threads (no native threadpool involved)
+function burnCpu(iterations) {
+  let acc = 0;
+  for (let i = 1; i <= iterations; i++) {
+    acc = (acc + ((i * 2654435761) >>> 0)) % 1_000_000_007;
+  }
+  return acc;
+}
+
+if (!isMainThread) {
+  const result = burnCpu(workerData.iterations);
+  parentPort.postMessage({ pid: process.pid, result });
+  process.exit(0);
+}
+// Measure how severely the main thread is delayed while work executes
+function startLagMonitor() {
+  let maxLagMs = 0;
+  let lastTick = performance.now();
+  const interval = setInterval(() => {
+    const now = performance.now();
+    const lag = Math.max(0, now - lastTick - 20);
+    if (lag > maxLagMs) maxLagMs = lag;
+    lastTick = now;
+  }, 20);
+  return {
+    stop() {
+      clearInterval(interval);
+      return Number(maxLagMs.toFixed(1));
+    },
+  };
+}
+const TASKS = 8;
+const ITERATIONS = 120_000;
+
+function pbkdf2Async(i) {
+  return new Promise((resolve, reject) => {
+    crypto.pbkdf2(`password-${i}`, 'static-salt', ITERATIONS, 32, 'sha256', (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+}
+console.log(`Process PID: ${process.pid}`);
+console.log(`Available CPU cores: ${os.availableParallelism()}\n`);
+
+// --- Test 1: Concurrent offloaded work (non-blocking main thread) ---
+{
+  const monitor = startLagMonitor();
+  const start = performance.now();
+  await Promise.all(Array.from({ length: TASKS }, (_, i) => pbkdf2Async(i)));
+  const elapsed = (performance.now() - start).toFixed(1);
+  const maxLag = monitor.stop();
+  console.log(`[Test 1: Async Offloaded pbkdf2 x${TASKS}]`);
+  console.log(`  Wall-clock time : ${elapsed} ms`);
+  console.log(`  Max event lag   : ${maxLag} ms (main thread stayed responsive!)\n`);
+}
+// --- Test 2: Synchronous CPU-bound work blocking the main thread ---
+{
+  const monitor = startLagMonitor();
+  const start = performance.now();
+  for (let i = 0; i < TASKS; i++) {
+    crypto.pbkdf2Sync(`password-${i}`, 'static-salt', ITERATIONS, 32, 'sha256');
+  }
+  const elapsed = (performance.now() - start).toFixed(1);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const maxLag = monitor.stop();
+  console.log(`[Test 2: Sync Blocking pbkdf2Sync x${TASKS}]`);
+  console.log(`  Wall-clock time : ${elapsed} ms`);
+  console.log(`  Max event lag   : ${maxLag} ms (heartbeat timer froze completely!)\n`);
+}
+// --- Test 3: Sequential JS CPU loop vs Parallel Worker Threads ---
+const WORK_UNITS = 4;
+const LOOP_COUNT = 80_000_000;
+
+{
+  const start = performance.now();
+  for (let i = 0; i < WORK_UNITS; i++) burnCpu(LOOP_COUNT);
+  const seqMs = (performance.now() - start).toFixed(1);
+  console.log(`[Test 3a: Sequential JS CPU Loop x${WORK_UNITS}]`);
+  console.log(`  Wall-clock time : ${seqMs} ms`);
+}
+{
+  const monitor = startLagMonitor();
+  const start = performance.now();
+  const results = await Promise.all(
+    Array.from({ length: WORK_UNITS }, () =>
+      new Promise((resolve, reject) => {
+        const w = new Worker(new URL(import.meta.url), {
+          workerData: { iterations: LOOP_COUNT },
+        });
+        w.once('message', resolve);
+        w.once('error', reject);
+      })
+    )
+  );
+  const parMs = (performance.now() - start).toFixed(1);
+  const maxLag = monitor.stop();
+  const samePid = results.every((r) => r.pid === process.pid);
+  console.log(`[Test 3b: Parallel Worker Threads x${WORK_UNITS}]`);
+  console.log(`  Wall-clock time : ${parMs} ms`);
+  console.log(`  Max event lag   : ${maxLag} ms`);
+  console.log(`  All workers shared parent PID (${process.pid}): ${samePid}`);
+}
+```
+::::
 
 Run the benchmark:
 
@@ -345,7 +529,7 @@ Available CPU cores: 8
 ### Technical Analysis of the Results
 
 1. **Test 1 vs. Test 2 (Why Blocking Destroys Latency)**: Both tests performed the exact same mathematical work (8 SHA-256 PBKDF2 derivations). In Test 2, because the main thread executed synchronously, all 8 derivations ran sequentially on 1 core (~469 ms), and the 20 ms timer could not fire at all until the entire loop finished (~449 ms lag). If this were an HTTP server, every `/health` check and fast cache read would have stalled for half a second. In Test 1, Node's background thread pool ran multiple hashes in parallel across cores (~132 ms total) while leaving the main thread free (~3 ms lag).
-2. **Test 3a vs. Test 3b (True Multi-Core Parallelism Inside One Process)**: Spawning 4 `Worker` threads kept the exact same OS PID (`samePid: true`), proving they are threads inside one process rather than separate OS processes. On a multi-core machine, all 4 loops ran simultaneously in parallel, slashing wall-clock time while keeping main-thread lag low.
+2. **Test 3a vs. Test 3b (True Multi-Core Parallelism Inside One Process)**: Spawning 4 `Worker` threads kept the exact same OS PID (`samePid: true`), proving they are threads inside one process rather than separate OS processes. With enough available cores, these loops can overlap. Compare the actual times before claiming a speedup.
 
 ---
 

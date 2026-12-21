@@ -8,6 +8,7 @@ By the end of this lesson, you will be able to:
 - Model clean resource hierarchies, separating collection endpoints, singleton endpoints, sub-resources, and multi-tenant URL namespaces like `/api/v1/workspaces/:workspaceId/documents/:documentId`.
 - Explain how production HTTP routers match paths using compressed prefix trees (radix trees) rather than linear regular-expression loops, and avoid route precedence ambiguities.
 - Recognize when RPC-style action endpoints are cleaner than forced CRUD abstractions.
+- Incrementally build a zero-dependency segment-trie HTTP router (`radix-router-lab.mjs`) enforcing static-over-param precedence, safe URI decoding, and automatic `405 + Allow`.
 
 ---
 
@@ -112,6 +113,42 @@ A good rule of thumb:
 1. First ask whether the action is actually a **noun** in your domain (a `Transfer`, an `ExportJob`, a `ReprocessRequest`). Modeling a long-running job as `POST /exports` -> `202 Accepted` with `Location: /exports/exp_91` gives clients a clean URL to poll status.
 2. If it is a lightweight state-transition command with no independent lifecycle, attach a clear `POST` action sub-path (`/documents/:documentId/reprocess`) and document its idempotency and preconditions clearly.
 
+::::exercise{id="ex-m03-webhook-resource-design" type="design-challenge" title="Design Multi-Tenant Webhook Resource Endpoints"}
+DocuFlow is adding **Webhook Endpoints** so each workspace can receive HTTP callbacks when documents finish indexing. Design the exact **HTTP method**, **URL template**, and **success status code** for all six operations below:
+
+1. Register a new webhook URL for a workspace.
+2. List active webhooks in a workspace.
+3. Inspect a single webhook's configuration.
+4. Disable a webhook or update its target URL.
+5. Delete a webhook permanently.
+6. Trigger a synthetic test event delivery to a specific webhook (justify why this should be an action sub-path or command resource rather than a `PATCH`).
+
+**Constraints:**
+- Every endpoint must live under `/api/v1/workspaces/:workspaceId/...` so `WorkspaceAccessGuard` enforces tenant scoping uniformly.
+- Never use verbs in collection/singleton CRUD paths.
+
+:::hint{title="Start with the plural noun collection"}
+Model webhooks as a collection `/api/v1/workspaces/:workspaceId/webhooks` with singletons at `/api/v1/workspaces/:workspaceId/webhooks/:webhookId`. Then assign standard HTTP verbs (`POST`, `GET`, `PATCH`, `DELETE`).
+:::
+
+:::hint{title="Think about the synthetic test delivery"}
+Delivering a test ping does not modify the webhook's configuration fields; it triggers an outbound HTTP side effect (or queues a delivery job). Should that use `POST`, and what status code fits synchronous (`200`) vs asynchronous (`202`) delivery?
+:::
+
+:::solution
+| Operation | Method & URL Template | Success Code & Headers |
+| :--- | :--- | :--- |
+| 1. Register webhook | `POST /api/v1/workspaces/:workspaceId/webhooks` | `201 Created` + `Location: /api/v1/workspaces/:workspaceId/webhooks/:webhookId` |
+| 2. List webhooks | `GET /api/v1/workspaces/:workspaceId/webhooks` | `200 OK` (paginated `{ data, pagination }`) |
+| 3. Inspect webhook | `GET /api/v1/workspaces/:workspaceId/webhooks/:webhookId` | `200 OK` |
+| 4. Update / disable | `PATCH /api/v1/workspaces/:workspaceId/webhooks/:webhookId` | `200 OK` (partial update of `url` / `enabled`) |
+| 5. Delete webhook | `DELETE /api/v1/workspaces/:workspaceId/webhooks/:webhookId` | `204 No Content` (empty body) |
+| 6. Trigger test event | `POST /api/v1/workspaces/:workspaceId/webhooks/:webhookId/test` (or `POST .../deliveries` with `{ "type": "test" }`) | `202 Accepted` (if queued) or `200 OK` (if executed synchronously and returning delivery latency/status) |
+
+**Trade-off justification for operation 6:** Triggering a synthetic delivery is an imperative command with external network side effects, not a field mutation on the webhook entity (`PATCH` would be semantically wrong, and `GET` would let crawlers fire webhook spam). If you want clients to inspect past test results by ID, model it as `POST .../webhooks/:webhookId/deliveries` returning `202 Accepted` with `Location: .../deliveries/:deliveryId`; if it is a lightweight fire-and-return diagnostic check, `POST .../webhooks/:webhookId/test` is clean and self-documenting.
+:::
+::::
+
 ---
 
 ## How HTTP Routing Works Under the Hood: Linear Scan vs Radix Trees
@@ -154,13 +191,262 @@ flowchart TD
 
 Because NestJS defaults to `@nestjs/platform-express` (Express's linear router), **always register static sub-paths before parameterized siblings in NestJS controllers** (for example, declare `@Get('export')` above `@Get(':documentId')`). Otherwise Express will swallow `/export` as `documentId = "export"`.
 
+::::exercise{id="ex-m03-express-shadowing-bug" type="find-the-bug" title="Debug Express Route Shadowing in a NestJS Controller"}
+A NestJS controller using the default Express adapter defines the following methods. In production, every request to `GET /api/v1/workspaces/ws_1/documents/export` returns `404 Not Found` with `"Document \"export\" was not found in workspace \"ws_1\""`. Trace exactly why this happens and fix the controller.
+
+```ts
+// Buggy NestJS controller snippet (Express adapter)
+@Controller('api/v1/workspaces/:workspaceId/documents')
+export class DocumentsController {
+  @Get(':documentId')
+  getDocument(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+  ) {
+    return this.documentsService.getDocument(workspaceId, documentId);
+  }
+
+  @Get('export')
+  exportDocuments(@Param('workspaceId') workspaceId: string) {
+    return this.documentsService.exportCsv(workspaceId);
+  }
+}
+```
+
+:::hint{title="Trace Express's route table order"}
+NestJS registers controller methods with Express in the exact top-to-bottom declaration order they appear in the class. How does Express match `/documents/export` against the first registered regex?
+:::
+
+:::hint{title="Check what value :documentId captures"}
+The parameterized route `:documentId` compiles to a pattern matching any single non-slash segment—including the literal word `"export"`.
+:::
+
+:::solution
+**Root cause:** Express evaluates routes linearly in registration order. Because `@Get(':documentId')` is declared before `@Get('export')`, Express tests `/api/v1/workspaces/ws_1/documents/export` against `/:documentId` first. That pattern matches with `documentId = "export"`, so Express invokes `getDocument('ws_1', 'export')` and stops scanning. `DocumentsService.getDocument` searches for a document with ID `"export"`, finds none, and throws `DocumentNotFoundError` (`404`).
+
+**Fix:** Always declare static sibling routes **above** parameterized routes in Express-backed NestJS controllers:
+
+```ts
+@Controller('api/v1/workspaces/:workspaceId/documents')
+export class DocumentsController {
+  @Get('export')
+  exportDocuments(@Param('workspaceId') workspaceId: string) {
+    return this.documentsService.exportCsv(workspaceId);
+  }
+
+  @Get(':documentId')
+  getDocument(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+  ) {
+    return this.documentsService.getDocument(workspaceId, documentId);
+  }
+}
+```
+
+**Trade-off:** Switching NestJS to `@nestjs/platform-fastify` (which uses a radix tree via `find-my-way`) eliminates registration-order shadowing automatically, but declaring static routes above parameterized routes remains good defensive hygiene across both adapters.
+:::
+::::
+
 ---
 
-## Executable Local Experiment: Building a Segment-Trie HTTP Router
+## Incremental Lab: Building a Segment-Trie HTTP Router
 
-Let us implement a clean, zero-dependency segment-trie router in Node.js 24 that supports static segments, `:param` extraction, static-before-param precedence, automatic `404` vs `405` with `Allow` headers, and URI decoding.
+Let us construct a clean, zero-dependency segment-trie router in Node.js 24 (`radix-router-lab.mjs`) across four incremental steps so you can see how static-first precedence, parameter conflict detection, safe percent-decoding, and automatic `405 + Allow` work under the hood.
 
-Save this file as `radix-router-lab.mjs` (dependencies: Node.js 24 built-ins only):
+### Step 1: Define `RouteNode` and the `TrieRouter` Root
+
+- **File:** `radix-router-lab.mjs`
+- **Action:** Create (**partial** — data structures)
+- **Layer / Responsibility:** Tree node representation holding static child edges, a single parameterized child edge, and a per-node HTTP method table.
+- **Dependencies:** Node.js 24 built-ins only (`node:assert/strict`).
+
+Create `radix-router-lab.mjs` with `RouteNode` and `TrieRouter`'s constructor:
+
+```js
+// radix-router-lab.mjs (partial — Step 1: node & router skeleton)
+import assert from 'node:assert/strict';
+
+class RouteNode {
+  constructor() {
+    this.staticChildren = new Map(); // segment -> RouteNode
+    this.paramChild = null;          // { name: string, node: RouteNode }
+    this.handlers = new Map();       // HTTP method -> handler name/fn
+  }
+}
+
+class TrieRouter {
+  constructor() {
+    this.root = new RouteNode();
+  }
+
+  // Step 2 (add) and Step 3 (match) go here
+}
+```
+
+**Why each node holds at most one `paramChild`:** At any path depth (for example, right under `/documents/`), two different parameter names like `:id` and `:documentId` would match the exact same incoming URL segment. Storing a single `paramChild` slot forces the router to detect ambiguous parameter names at startup rather than silently shadowing one route at runtime.
+
+### Step 2: Route Registration (`TrieRouter.add`)
+
+- **File:** `radix-router-lab.mjs`
+- **Action:** Modify (add `add(method, pattern, handler)` inside `TrieRouter` — **partial**)
+- **Layer / Responsibility:** Compiling route templates into trie edges at boot time and rejecting conflicting parameter names at the same depth.
+- **Dependencies:** Uses `RouteNode` from Step 1.
+
+Add the `add()` method inside `TrieRouter`:
+
+```js
+// radix-router-lab.mjs (partial — Step 2: inside class TrieRouter)
+  add(method, pattern, handler) {
+    const segments = pattern.split('/').filter(Boolean);
+    let node = this.root;
+
+    for (const seg of segments) {
+      if (seg.startsWith(':')) {
+        const paramName = seg.slice(1);
+        if (!node.paramChild) {
+          node.paramChild = { name: paramName, node: new RouteNode() };
+        } else if (node.paramChild.name !== paramName) {
+          throw new Error(
+            `Conflicting param names at same depth: :${node.paramChild.name} vs :${paramName}`,
+          );
+        }
+        node = node.paramChild.node;
+      } else {
+        if (!node.staticChildren.has(seg)) {
+          node.staticChildren.set(seg, new RouteNode());
+        }
+        node = node.staticChildren.get(seg);
+      }
+    }
+
+    node.handlers.set(method.toUpperCase(), handler);
+  }
+```
+
+**How it works:** Splitting by `'/'` and calling `.filter(Boolean)` strips leading/trailing empty segments so `/documents` and `/documents/` normalize to `['documents']`. Notice we attach `handler` to `node.handlers` keyed by uppercase HTTP method—this lets one path node cleanly hold `GET`, `HEAD`, `PATCH`, and `DELETE` simultaneously.
+
+### Step 3: Route Resolution (`TrieRouter.match`)
+
+- **File:** `radix-router-lab.mjs`
+- **Action:** Modify (add `match(method, rawPathname)` inside `TrieRouter` — **partial**)
+- **Layer / Responsibility:** $O(L)$ segment lookup with static-before-param precedence, safe URI percent-decoding (`URIError` -> `400`), `404 Not Found`, and automatic `405 Method Not Allowed` with a sorted `Allow` header.
+- **Dependencies:** Uses `this.root` built in Step 2.
+
+Add the `match()` method inside `TrieRouter`:
+
+```js
+// radix-router-lab.mjs (partial — Step 3: inside class TrieRouter)
+  match(method, rawPathname) {
+    const segments = rawPathname.split('/').filter(Boolean);
+    let node = this.root;
+    const params = {};
+
+    for (const rawSeg of segments) {
+      // Static edge always wins over parameter edge
+      if (node.staticChildren.has(rawSeg)) {
+        node = node.staticChildren.get(rawSeg);
+      } else if (node.paramChild) {
+        let decoded;
+        try {
+          decoded = decodeURIComponent(rawSeg);
+        } catch {
+          return { status: 400, error: 'Malformed percent-encoding in URL path' };
+        }
+        params[node.paramChild.name] = decoded;
+        node = node.paramChild.node;
+      } else {
+        return { status: 404 };
+      }
+    }
+
+    if (node.handlers.size === 0) {
+      return { status: 404 };
+    }
+
+    const handler = node.handlers.get(method.toUpperCase());
+    if (!handler) {
+      return {
+        status: 405,
+        allow: Array.from(node.handlers.keys()).sort().join(', '),
+      };
+    }
+
+    return { status: 200, handler, params };
+  }
+```
+
+**Why checking `decodeURIComponent` inside `try/catch` is critical:** Malformed percent-encoded sequences like `%E0%A4%A` throw a `URIError` in JavaScript. Production routers catch `URIError` at the routing boundary and return `400 Bad Request` so a malformed URL can never escalate into an unhandled `500 Internal Server Error`.
+
+### Step 4: Register DocuFlow Routes and Verify Guarantees
+
+- **File:** `radix-router-lab.mjs`
+- **Action:** Modify (append route registration and automated assertions — **partial**, completing the file)
+- **Layer / Responsibility:** Proving registration-order independence (`export` beats `:documentId` even when registered second), URI decoding, `405 + Allow`, and `400` on malformed encoding.
+- **Dependencies:** Uses `TrieRouter` and `assert`.
+
+Append the route table and assertions to `radix-router-lab.mjs`:
+
+```js
+// radix-router-lab.mjs (partial — Step 4: register routes & run assertions)
+const router = new TrieRouter();
+
+// Deliberately register parameterized route BEFORE the static route
+router.add('GET', '/api/v1/workspaces/:workspaceId/documents/:documentId', 'getDocument');
+router.add('HEAD', '/api/v1/workspaces/:workspaceId/documents/:documentId', 'headDocument');
+router.add('PATCH', '/api/v1/workspaces/:workspaceId/documents/:documentId', 'updateDocument');
+router.add('DELETE', '/api/v1/workspaces/:workspaceId/documents/:documentId', 'deleteDocument');
+router.add('GET', '/api/v1/workspaces/:workspaceId/documents/export', 'exportDocuments');
+router.add('GET', '/api/v1/workspaces/:workspaceId/documents', 'listDocuments');
+router.add('POST', '/api/v1/workspaces/:workspaceId/documents', 'createDocument');
+router.add('PUT', '/api/v1/workspaces/:workspaceId/documents/:documentId/content', 'uploadContent');
+
+const cases = [
+  ['GET', '/api/v1/workspaces/ws_alpha/documents'],
+  ['DELETE', '/api/v1/workspaces/ws_alpha/documents'],
+  ['GET', '/api/v1/workspaces/ws_alpha/documents/export'],
+  ['GET', '/api/v1/workspaces/ws%20beta/documents/doc_99'],
+  ['PUT', '/api/v1/workspaces/ws_alpha/documents/doc_42/content'],
+  ['GET', '/api/v1/workspaces/ws_alpha/unknown'],
+  ['GET', '/api/v1/workspaces/%E0%A4%A/documents'],
+];
+
+for (const [method, path] of cases) {
+  console.log(`${method.padEnd(6)} ${path} =>`, router.match(method, path));
+}
+
+assert.equal(router.match('GET', '/api/v1/workspaces/ws_alpha/documents/export').handler, 'exportDocuments');
+assert.deepEqual(router.match('GET', '/api/v1/workspaces/ws%20beta/documents/doc_99').params, {
+  workspaceId: 'ws beta',
+  documentId: 'doc_99',
+});
+assert.equal(router.match('DELETE', '/api/v1/workspaces/ws_alpha/documents').status, 405);
+assert.equal(router.match('DELETE', '/api/v1/workspaces/ws_alpha/documents').allow, 'GET, POST');
+assert.equal(router.match('GET', '/api/v1/workspaces/%E0%A4%A/documents').status, 400);
+console.log('All routing assertions passed.');
+```
+
+Run the experiment:
+
+```bash
+node radix-router-lab.mjs
+```
+
+Expected output:
+
+```text
+GET    /api/v1/workspaces/ws_alpha/documents => { status: 200, handler: 'listDocuments', params: { workspaceId: 'ws_alpha' } }
+DELETE /api/v1/workspaces/ws_alpha/documents => { status: 405, allow: 'GET, POST' }
+GET    /api/v1/workspaces/ws_alpha/documents/export => { status: 200, handler: 'exportDocuments', params: { workspaceId: 'ws_alpha' } }
+GET    /api/v1/workspaces/ws%20beta/documents/doc_99 => { status: 200, handler: 'getDocument', params: { workspaceId: 'ws beta', documentId: 'doc_99' } }
+PUT    /api/v1/workspaces/ws_alpha/documents/doc_42/content => { status: 200, handler: 'uploadContent', params: { workspaceId: 'ws_alpha', documentId: 'doc_42' } }
+GET    /api/v1/workspaces/ws_alpha/unknown => { status: 404 }
+GET    /api/v1/workspaces/%E0%A4%A/documents => { status: 400, error: 'Malformed percent-encoding in URL path' }
+All routing assertions passed.
+```
+
+::::complete-implementation{id="impl-m03-radix-router-lab" file="radix-router-lab.mjs" title="Complete radix-router-lab.mjs"}
+Compare your incrementally assembled segment-trie router against this complete synchronized version.
 
 ```js
 // radix-router-lab.mjs — Node.js 24 built-ins only
@@ -211,7 +497,6 @@ class TrieRouter {
     const params = {};
 
     for (const rawSeg of segments) {
-      // Static edge always wins over parameter edge
       if (node.staticChildren.has(rawSeg)) {
         node = node.staticChildren.get(rawSeg);
       } else if (node.paramChild) {
@@ -232,8 +517,7 @@ class TrieRouter {
       return { status: 404 };
     }
 
-    const upperMethod = method.toUpperCase();
-    const handler = node.handlers.get(upperMethod);
+    const handler = node.handlers.get(method.toUpperCase());
     if (!handler) {
       return {
         status: 405,
@@ -247,7 +531,6 @@ class TrieRouter {
 
 const router = new TrieRouter();
 
-// Notice we deliberately register the parameterized route BEFORE the static route
 router.add('GET', '/api/v1/workspaces/:workspaceId/documents/:documentId', 'getDocument');
 router.add('HEAD', '/api/v1/workspaces/:workspaceId/documents/:documentId', 'headDocument');
 router.add('PATCH', '/api/v1/workspaces/:workspaceId/documents/:documentId', 'updateDocument');
@@ -259,10 +542,8 @@ router.add('PUT', '/api/v1/workspaces/:workspaceId/documents/:documentId/content
 
 const cases = [
   ['GET', '/api/v1/workspaces/ws_alpha/documents'],
-  ['POST', '/api/v1/workspaces/ws_alpha/documents'],
   ['DELETE', '/api/v1/workspaces/ws_alpha/documents'],
   ['GET', '/api/v1/workspaces/ws_alpha/documents/export'],
-  ['GET', '/api/v1/workspaces/ws_alpha/documents/doc_42'],
   ['GET', '/api/v1/workspaces/ws%20beta/documents/doc_99'],
   ['PUT', '/api/v1/workspaces/ws_alpha/documents/doc_42/content'],
   ['GET', '/api/v1/workspaces/ws_alpha/unknown'],
@@ -270,56 +551,109 @@ const cases = [
 ];
 
 for (const [method, path] of cases) {
-  const result = router.match(method, path);
-  console.log(`${method.padEnd(6)} ${path} =>`, result);
+  console.log(`${method.padEnd(6)} ${path} =>`, router.match(method, path));
 }
 
-// Verify key guarantees programmatically
-assert.equal(
-  router.match('GET', '/api/v1/workspaces/ws_alpha/documents/export').handler,
-  'exportDocuments',
-);
-assert.deepEqual(
-  router.match('GET', '/api/v1/workspaces/ws%20beta/documents/doc_99').params,
-  { workspaceId: 'ws beta', documentId: 'doc_99' },
-);
-assert.equal(
-  router.match('DELETE', '/api/v1/workspaces/ws_alpha/documents').status,
-  405,
-);
-assert.equal(
-  router.match('DELETE', '/api/v1/workspaces/ws_alpha/documents').allow,
-  'GET, POST',
-);
-assert.equal(
-  router.match('GET', '/api/v1/workspaces/%E0%A4%A/documents').status,
-  400,
-);
+assert.equal(router.match('GET', '/api/v1/workspaces/ws_alpha/documents/export').handler, 'exportDocuments');
+assert.deepEqual(router.match('GET', '/api/v1/workspaces/ws%20beta/documents/doc_99').params, {
+  workspaceId: 'ws beta',
+  documentId: 'doc_99',
+});
+assert.equal(router.match('DELETE', '/api/v1/workspaces/ws_alpha/documents').status, 405);
+assert.equal(router.match('DELETE', '/api/v1/workspaces/ws_alpha/documents').allow, 'GET, POST');
+assert.equal(router.match('GET', '/api/v1/workspaces/%E0%A4%A/documents').status, 400);
 console.log('All routing assertions passed.');
 ```
+::::
 
-Run the experiment:
+::::exercise{id="ex-m03-trie-wildcard-route" type="your-turn" title="Extend TrieRouter with Catch-All Wildcard Routes"}
+**Target file:** `radix-router-lab.mjs` (modify `RouteNode`, `TrieRouter.add`, and `TrieRouter.match`)
 
-```bash
-node radix-router-lab.mjs
+Add support for catch-all wildcard segments such as `/static/*filepath` so a single route can capture multi-segment trailing paths.
+
+**Constraints:**
+- A wildcard segment (`*name`) must only appear as the **final** segment of a registered pattern (throw an `Error` if more segments follow it).
+- Precedence at any node must strictly be: **static child** > **`:param` child** > **`*wildcard` child**.
+- Matching `/static/docs/guide.pdf` must return `{ status: 200, handler: 'serveStatic', params: { filepath: 'docs/guide.pdf' } }`.
+- Decode each captured wildcard segment safely with `decodeURIComponent`, returning `{ status: 400, ... }` on malformed percent-encoding.
+
+```js
+// Exercise starter (partial — inside RouteNode and TrieRouter.match)
+// 1. Add this.wildcardChild = null; // { name: string, node: RouteNode } to RouteNode
+// 2. In add(): detect seg.startsWith('*') and validate it is the last segment
+// 3. In match(): use an index loop (for (let i = 0; i < segments.length; i++))
+//    so when falling back to node.wildcardChild, you can capture segments.slice(i)
 ```
 
-Expected output:
+:::hint{title="Why an index loop helps in match()"}
+Switching from `for (const rawSeg of segments)` to `for (let i = 0; i < segments.length; i++)` lets you slice the entire remainder `segments.slice(i)` when neither `staticChildren` nor `paramChild` matches but `node.wildcardChild` exists.
+:::
 
-```text
-GET    /api/v1/workspaces/ws_alpha/documents => { status: 200, handler: 'listDocuments', params: { workspaceId: 'ws_alpha' } }
-POST   /api/v1/workspaces/ws_alpha/documents => { status: 200, handler: 'createDocument', params: { workspaceId: 'ws_alpha' } }
-DELETE /api/v1/workspaces/ws_alpha/documents => { status: 405, allow: 'GET, POST' }
-GET    /api/v1/workspaces/ws_alpha/documents/export => { status: 200, handler: 'exportDocuments', params: { workspaceId: 'ws_alpha' } }
-GET    /api/v1/workspaces/ws_alpha/documents/doc_42 => { status: 200, handler: 'getDocument', params: { workspaceId: 'ws_alpha', documentId: 'doc_42' } }
-GET    /api/v1/workspaces/ws%20beta/documents/doc_99 => { status: 200, handler: 'getDocument', params: { workspaceId: 'ws beta', documentId: 'doc_99' } }
-PUT    /api/v1/workspaces/ws_alpha/documents/doc_42/content => { status: 200, handler: 'uploadContent', params: { workspaceId: 'ws_alpha', documentId: 'doc_42' } }
-GET    /api/v1/workspaces/ws_alpha/unknown => { status: 404 }
-GET    /api/v1/workspaces/%E0%A4%A/documents => { status: 400, error: 'Malformed percent-encoding in URL path' }
-All routing assertions passed.
+:::hint{title="Decoding each segment separately"}
+Decode each element of `segments.slice(i)` individually with `decodeURIComponent(s)` before joining with `'/'`—never join first and decode afterward, or `%2F` inside a filename could be misread as a directory separator.
+:::
+
+:::solution
+```js
+// Inside RouteNode constructor:
+this.wildcardChild = null; // { name: string, node: RouteNode }
+
+// Inside TrieRouter.add(method, pattern, handler):
+for (let i = 0; i < segments.length; i++) {
+  const seg = segments[i];
+  if (seg.startsWith('*')) {
+    if (i !== segments.length - 1) {
+      throw new Error(`Wildcard segment "${seg}" must be the last segment`);
+    }
+    const name = seg.slice(1);
+    if (!node.wildcardChild) {
+      node.wildcardChild = { name, node: new RouteNode() };
+    } else if (node.wildcardChild.name !== name) {
+      throw new Error(`Conflicting wildcard names: *${node.wildcardChild.name} vs *${name}`);
+    }
+    node = node.wildcardChild.node;
+    break;
+  }
+  // ... existing :param and static logic unchanged ...
+}
+
+// Inside TrieRouter.match(method, rawPathname) loop:
+for (let i = 0; i < segments.length; i++) {
+  const rawSeg = segments[i];
+  if (node.staticChildren.has(rawSeg)) {
+    node = node.staticChildren.get(rawSeg);
+  } else if (node.paramChild) {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(rawSeg);
+    } catch {
+      return { status: 400, error: 'Malformed percent-encoding in URL path' };
+    }
+    params[node.paramChild.name] = decoded;
+    node = node.paramChild.node;
+  } else if (node.wildcardChild) {
+    const decodedRest = [];
+    for (const part of segments.slice(i)) {
+      try {
+        decodedRest.push(decodeURIComponent(part));
+      } catch {
+        return { status: 400, error: 'Malformed percent-encoding in URL path' };
+      }
+    }
+    params[node.wildcardChild.name] = decodedRest.join('/');
+    node = node.wildcardChild.node;
+    break;
+  } else {
+    return { status: 404 };
+  }
+}
 ```
 
-Look closely at the last test case (`%E0%A4%A`): malformed percent-encoding causes `decodeURIComponent` to throw a `URIError`. Production routers must catch `URIError` and return `400 Bad Request` rather than letting an unhandled exception turn into a `500 Internal Server Error`.
+**Verification:** Register `router.add('GET', '/static/*filepath', 'serveStatic')` and `router.add('GET', '/static/health', 'staticHealth')`. Assert that `GET /static/health` matches `'staticHealth'` (static wins) and `GET /static/docs/guide.pdf` returns `{ status: 200, handler: 'serveStatic', params: { filepath: 'docs/guide.pdf' } }`.
+
+**Security note:** In production static-file handlers, always normalize and verify that the resolved `filepath` stays inside the allowed root directory (preventing `../` path traversal).
+:::
+::::
 
 ---
 
@@ -330,20 +664,6 @@ Look closely at the last test case (`%E0%A4%A`): malformed percent-encoding caus
 3. **Conflicting parameter names at the same trie depth.** Registering `/documents/:id/content` alongside `/documents/:documentId/download` works in linear Express routers (with messy code) but throws a startup conflict in trie-based routers like Fastify. Keep parameter names consistent across the entire resource hierarchy.
 4. **Trusting `workspaceId` in the JSON body instead of the URL path.** If the route is `/api/v1/workspaces/:workspaceId/documents` and the handler also accepts `body.workspaceId`, a subtle bug can authorize the user against `params.workspaceId` while inserting the row into `body.workspaceId`. The URL path (combined with authenticated membership checks) must be the sole source of truth for tenant scope.
 5. **Leaking internal database auto-increment integers in URLs.** Sequential IDs like `/documents/1042` reveal total business volume to competitors and make enumeration attacks trivial. Prefixing random UUIDs (e.g., `doc_8f3e...`) prevents enumeration and makes IDs self-describing in logs and bug reports.
-
----
-
-## Exercises and Knowledge Checks
-
-1. **API Design Workshop**: Design the HTTP methods and URLs for a DocuFlow **Webhook Endpoints** feature scoped to a workspace:
-   - Register a new webhook URL for a workspace
-   - List active webhooks in a workspace
-   - Inspect one webhook's configuration
-   - Disable or update a webhook's URL
-   - Delete a webhook
-   - Trigger a synthetic test event delivery to a specific webhook (justify why this is an action sub-path)
-2. **Router Enhancement**: Extend `radix-router-lab.mjs` to support wildcard catch-all routes (such as `/static/*filepath`) with lower precedence than both static and `:param` edges, and verify that `/static/docs/guide.pdf` captures `{ filepath: 'docs/guide.pdf' }`.
-3. **Express Shadowing Debug**: Suppose a NestJS controller defines `@Get(':documentId')` on line 30 and `@Get('export')` on line 60. Explain step by step what happens when a client sends `GET /api/v1/workspaces/ws_1/documents/export`, and how to fix it.
 
 ---
 

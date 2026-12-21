@@ -174,7 +174,11 @@ Let's run a deterministic local lab using **Node.js 24 built-ins only** (`node:n
 
 Save this file as `socket-and-dns-lab.mjs`:
 
-```js
+**Assembly guide for `socket-and-dns-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Ask the operating system for all localhost addresses before choosing a listener.**
+
+```js part=build-networking-ip-sockets-dns-socket-and-dns-lab-mjs
 // Filename: socket-and-dns-lab.mjs
 // Dependencies: Node.js 24 built-ins only
 import net from 'node:net';
@@ -187,7 +191,13 @@ for (const entry of resolved) {
   console.log(`  IPv${entry.family}: ${entry.address}`);
 }
 console.log();
+```
 
+The result may contain IPv6 and IPv4 entries depending on host configuration. A hosts-file entry can satisfy this call with no DNS traffic. Check which family matches the explicit bind below.
+
+**2 · Accept connections on one kernel-assigned loopback port and record both endpoints.**
+
+```js part=build-networking-ip-sockets-dns-socket-and-dns-lab-mjs
 // 2. Start a raw TCP server bound strictly to loopback (127.0.0.1)
 let connectionCounter = 0;
 const server = net.createServer((socket) => {
@@ -204,7 +214,24 @@ const server = net.createServer((socket) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { address, port } = server.address();
 console.log(`[2. TCP Server Listening on ${address}:${port}]`);
+```
 
+Incrementing on accept counts connections. The local port is shared while each peer has a source port. Only read the bound address after the listening callback, otherwise it may be null.
+
+::::exercise{id="build-networking-ip-sockets-dns-socket-and-dns-lab-mjs-3" type="your-turn" title="Read a complete greeting"}
+
+Continue `socket-and-dns-lab.mjs` at the current insertion point. Implement connectOnce(targetPort) as a promise using net.createConnection to 127.0.0.1. Return a trimmed ASCII greeting on end and reject connection errors.
+
+:::hint
+Accumulate data events. A successful connection says nothing about how much greeting has arrived.
+:::
+
+:::hint
+Listen for data, end and error separately. The sender closes its writing side after the greeting.
+:::
+
+:::solution
+```js part=build-networking-ip-sockets-dns-socket-and-dns-lab-mjs
 // Connect two clients concurrently to observe two distinct 5-tuples on one server port
 function connectOnce(targetPort) {
   return new Promise((resolve, reject) => {
@@ -217,7 +244,15 @@ function connectOnce(targetPort) {
     client.on('error', reject);
   });
 }
+```
 
+Resolving at end survives fragmented ASCII. For arbitrary Unicode use setEncoding('utf8') or decode joined bytes. Run with two clients below and expect two distinct greeting numbers.
+:::
+::::
+
+**4 · Compare two accepted connections with a second listener attempting the same bind.**
+
+```js part=build-networking-ip-sockets-dns-socket-and-dns-lab-mjs
 const [r1, r2] = await Promise.all([connectOnce(port), connectOnce(port)]);
 console.log(`  Client replies: "${r1}" | "${r2}"\n`);
 
@@ -231,7 +266,24 @@ await new Promise((resolve) => {
   });
   conflictingServer.listen(port, '127.0.0.1');
 });
+```
 
+Promise.all preserves argument order, even if the server accepts in a different order. Find the matching destination ports. EADDRINUSE occurs at bind time, before the competing server can handle any client.
+
+::::exercise{id="build-networking-ip-sockets-dns-socket-and-dns-lab-mjs-5" type="predict-output" title="Observe a refused connection"}
+
+Continue `socket-and-dns-lab.mjs` at the current insertion point. Wait for server.close to finish. Attempt connectOnce(port) again and log the error code without crashing. Predict which endpoint reports the failure.
+
+:::hint
+Turn the close callback into an awaited promise.
+:::
+
+:::hint
+The client promise rejects, so catch around await and inspect code.
+:::
+
+:::solution
+```js part=build-networking-ip-sockets-dns-socket-and-dns-lab-mjs
 // 4. Close the server, then connect to the now-closed port to trigger ECONNREFUSED
 await new Promise((resolve) => server.close(resolve));
 
@@ -242,6 +294,77 @@ try {
   console.log(`  Caught expected error: code=${err.code} (${err.message})`);
 }
 ```
+
+With no other process binding that port, expect ECONNREFUSED from the client. A different process could reuse a released port, so repeat with a newly assigned port if you unexpectedly get a reply.
+:::
+::::
+
+::::complete-implementation{id="build-networking-ip-sockets-dns-socket-and-dns-lab-mjs" file="socket-and-dns-lab.mjs" title="socket-and-dns-lab.mjs" assembled="true"}
+```js
+// Filename: socket-and-dns-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import net from 'node:net';
+import dns from 'node:dns/promises';
+
+// 1. OS Stub Resolver DNS lookup for localhost
+const resolved = await dns.lookup('localhost', { all: true });
+console.log('[1. OS Stub Resolver: dns.lookup("localhost")]');
+for (const entry of resolved) {
+  console.log(`  IPv${entry.family}: ${entry.address}`);
+}
+console.log();
+// 2. Start a raw TCP server bound strictly to loopback (127.0.0.1)
+let connectionCounter = 0;
+const server = net.createServer((socket) => {
+  const id = ++connectionCounter;
+  console.log(
+    `  [Server accept #${id}] 5-tuple: (TCP, ` +
+    `src=${socket.remoteAddress}:${socket.remotePort} -> ` +
+    `dst=${socket.localAddress}:${socket.localPort})`
+  );
+  socket.write(`Hello client #${id}\n`);
+  socket.end();
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { address, port } = server.address();
+console.log(`[2. TCP Server Listening on ${address}:${port}]`);
+// Connect two clients concurrently to observe two distinct 5-tuples on one server port
+function connectOnce(targetPort) {
+  return new Promise((resolve, reject) => {
+    const client = net.createConnection({ host: '127.0.0.1', port: targetPort });
+    let reply = '';
+    client.on('data', (chunk) => {
+      reply += chunk.toString('utf8');
+    });
+    client.on('end', () => resolve(reply.trim()));
+    client.on('error', reject);
+  });
+}
+const [r1, r2] = await Promise.all([connectOnce(port), connectOnce(port)]);
+console.log(`  Client replies: "${r1}" | "${r2}"\n`);
+
+// 3. Deliberately trigger EADDRINUSE by binding a second server to the same (IP, port)
+console.log('[3. Triggering EADDRINUSE]');
+const conflictingServer = net.createServer();
+await new Promise((resolve) => {
+  conflictingServer.once('error', (err) => {
+    console.log(`  Caught expected error: code=${err.code} (${err.message})\n`);
+    resolve();
+  });
+  conflictingServer.listen(port, '127.0.0.1');
+});
+// 4. Close the server, then connect to the now-closed port to trigger ECONNREFUSED
+await new Promise((resolve) => server.close(resolve));
+
+console.log('[4. Triggering ECONNREFUSED on Closed Port]');
+try {
+  await connectOnce(port);
+} catch (err) {
+  console.log(`  Caught expected error: code=${err.code} (${err.message})`);
+}
+```
+::::
 
 Run the lab:
 

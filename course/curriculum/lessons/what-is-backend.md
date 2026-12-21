@@ -186,7 +186,11 @@ In this experiment, a single script starts a genuine backend HTTP server listeni
 
 Create a file named `trust-boundary-demo.mjs` with the following exact contents:
 
-```js
+**Assembly guide for `trust-boundary-demo.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Put prices and inventory on the server. Use Node’s HTTP module for transport and a map keyed by SKU for the trusted lookup.**
+
+```js part=build-what-is-backend-trust-boundary-demo-mjs
 // Filename: trust-boundary-demo.mjs
 // Dependencies: Node.js 24 built-ins only (no npm install required)
 import http from 'node:http';
@@ -198,7 +202,13 @@ const CATALOG = new Map([
 ]);
 
 const orders = [];
+```
 
+A map entry holds the mutable inventory object. Read the initial stock now and track it on paper. A process restart reconstructs the map, so this experiment cannot preserve orders across restarts.
+
+**2 · Turn the request stream into one value the order handler can await.**
+
+```js part=build-what-is-backend-trust-boundary-demo-mjs
 // Helper to read raw bytes from an incoming network request stream
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -215,7 +225,24 @@ function readJsonBody(req) {
     req.on('error', reject);
   });
 }
+```
 
+A chunk may stop halfway through a character. Joining bytes before decoding handles that split. Only the end event proves the body is complete. Parse failures and stream errors reject the promise. Keep inputs tiny here because this teaching reader has no size limit.
+
+::::exercise{id="build-what-is-backend-trust-boundary-demo-mjs-3" type="your-turn" title="Send a response with an exact byte count"}
+
+Continue `trust-boundary-demo.mjs` at the current insertion point. Implement sendJson(res, statusCode, payload). Serialize once, send the JSON media type and byte length, then finish the response with that same body.
+
+:::hint
+The response exposes writeHead(statusCode, headers) and end(body).
+:::
+
+:::hint
+Buffer.byteLength measures the UTF-8 representation. Compare it with string length for é.
+:::
+
+:::solution
+```js part=build-what-is-backend-trust-boundary-demo-mjs
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
@@ -224,7 +251,15 @@ function sendJson(res, statusCode, payload) {
   });
   res.end(body);
 }
+```
 
+Content-Length describes transmitted bytes. A larger value can leave a client waiting for more. Check that Buffer.byteLength('é') gives 2 while 'é'.length gives 1. The return in the caller will also stop further processing.
+:::
+::::
+
+**4 · Open the request handler and reject the wrong route before spending time decoding an order.**
+
+```js part=build-what-is-backend-trust-boundary-demo-mjs
 // The Backend Server: enforces every invariant behind the trust boundary
 const server = http.createServer(async (req, res) => {
   if (req.method !== 'POST' || req.url !== '/orders') {
@@ -237,8 +272,17 @@ const server = http.createServer(async (req, res) => {
   } catch {
     return sendJson(res, 400, { error: 'Malformed JSON body' });
   }
+```
 
+The listener runs once per request. Await suspends this handler while other requests can proceed. A malformed request must finish with 400. Trace the return to confirm that no mutation follows.
+
+**5 · Separate intent from authority. Validate identity of the product and bound the requested quantity before touching stock.**
+
+```js part=build-what-is-backend-trust-boundary-demo-mjs
   // 1. Extract ONLY allowed intent fields; ignore client-injected price/total/role
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return sendJson(res, 400, { error: 'Expected an order object' });
+  }
   const { sku, quantity } = body;
 
   // 2. Enforce structural and domain invariants server-side
@@ -253,7 +297,24 @@ const server = http.createServer(async (req, res) => {
   if (item.stock < quantity) {
     return sendJson(res, 409, { error: 'Insufficient stock', available: item.stock });
   }
+```
 
+Selecting two properties drops a forged price. Test quantity as the string “2” and as the number 2. Only the latter survives the integer check. Stock may still be insufficient even for a valid quantity.
+
+::::exercise{id="build-what-is-backend-trust-boundary-demo-mjs-6" type="your-turn" title="Record an order without trusting its price"}
+
+Continue `trust-boundary-demo.mjs` at the current insertion point. Using item, quantity, sku and orders, deduct once, record a sequential orderId, unitPriceCents, totalCents and remainingStock, send 201, and close the handler.
+
+:::hint
+Read the catalogue entry by reference. Changing its stock changes the map’s value.
+:::
+
+:::hint
+Build ord_ followed by the next array position. Multiply the trusted unit price by quantity before pushing the object.
+:::
+
+:::solution
+```js part=build-what-is-backend-trust-boundary-demo-mjs
   // 3. Recompute authoritative values and mutate server-owned state
   item.stock -= quantity;
   const order = {
@@ -268,7 +329,15 @@ const server = http.createServer(async (req, res) => {
 
   return sendJson(res, 201, order);
 });
+```
 
+No await separates the check from the write. This only serializes work in this JavaScript instance. Two processes would need shared coordination. Trace two accepted orders of sizes 2 and 1, then a refusal. Remaining stock must stay at 2.
+:::
+::::
+
+**7 · Wait for a local listening address before constructing a client URL.**
+
+```js part=build-what-is-backend-trust-boundary-demo-mjs
 // Start listening on an OS-assigned ephemeral local port (0)
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
@@ -286,7 +355,13 @@ async function sendOrder(label, payload) {
   console.log('  Sent    :', JSON.stringify(payload));
   console.log('  Received:', JSON.stringify(data), '\n');
 }
+```
 
+Port zero requests a free port. The callback runs after binding, so address() is usable. The client inspects HTTP status explicitly because fetch can resolve normally for a 409. Check that both clients contact the same process.
+
+**8 · Run the successful and tampered orders in a repeatable sequence and release the listener.**
+
+```js part=build-what-is-backend-trust-boundary-demo-mjs
 try {
   // Scenario A: Normal client request
   await sendOrder('Legitimate Client', { sku: 'sku-book', quantity: 2 });
@@ -309,6 +384,130 @@ try {
   server.close();
 }
 ```
+
+Awaiting each call makes the inventory history reproducible. Finally releases the server even if decoding a response throws. Compare all four statuses below and watch for a process that fails to exit.
+
+::::complete-implementation{id="build-what-is-backend-trust-boundary-demo-mjs" file="trust-boundary-demo.mjs" title="trust-boundary-demo.mjs" assembled="true"}
+```js
+// Filename: trust-boundary-demo.mjs
+// Dependencies: Node.js 24 built-ins only (no npm install required)
+import http from 'node:http';
+
+// Authoritative server-side state (never exposed for direct client mutation)
+const CATALOG = new Map([
+  ['sku-book', { name: 'Systems Architecture', unitPriceCents: 3500, stock: 5 }],
+  ['sku-course', { name: 'Backend Foundations', unitPriceCents: 9900, stock: 2 }],
+]);
+
+const orders = [];
+// Helper to read raw bytes from an incoming network request stream
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('INVALID_JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'content-type': 'application/json',
+    'content-length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+// The Backend Server: enforces every invariant behind the trust boundary
+const server = http.createServer(async (req, res) => {
+  if (req.method !== 'POST' || req.url !== '/orders') {
+    return sendJson(res, 404, { error: 'Route not found' });
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    return sendJson(res, 400, { error: 'Malformed JSON body' });
+  }
+  // 1. Extract ONLY allowed intent fields; ignore client-injected price/total/role
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return sendJson(res, 400, { error: 'Expected an order object' });
+  }
+  const { sku, quantity } = body;
+
+  // 2. Enforce structural and domain invariants server-side
+  if (typeof sku !== 'string' || !CATALOG.has(sku)) {
+    return sendJson(res, 404, { error: 'Unknown SKU' });
+  }
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+    return sendJson(res, 400, { error: 'quantity must be an integer between 1 and 10' });
+  }
+
+  const item = CATALOG.get(sku);
+  if (item.stock < quantity) {
+    return sendJson(res, 409, { error: 'Insufficient stock', available: item.stock });
+  }
+  // 3. Recompute authoritative values and mutate server-owned state
+  item.stock -= quantity;
+  const order = {
+    orderId: `ord_${orders.length + 1}`,
+    sku,
+    quantity,
+    unitPriceCents: item.unitPriceCents,
+    totalCents: item.unitPriceCents * quantity,
+    remainingStock: item.stock,
+  };
+  orders.push(order);
+
+  return sendJson(res, 201, order);
+});
+// Start listening on an OS-assigned ephemeral local port (0)
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const baseUrl = `http://127.0.0.1:${port}`;
+console.log(`Backend listening on ${baseUrl}\n`);
+
+async function sendOrder(label, payload) {
+  const response = await fetch(`${baseUrl}/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  console.log(`[${label}] HTTP ${response.status}`);
+  console.log('  Sent    :', JSON.stringify(payload));
+  console.log('  Received:', JSON.stringify(data), '\n');
+}
+try {
+  // Scenario A: Normal client request
+  await sendOrder('Legitimate Client', { sku: 'sku-book', quantity: 2 });
+
+  // Scenario B: Tampered client trying to override price and inject admin role
+  await sendOrder('Tampered Price Client', {
+    sku: 'sku-book',
+    quantity: 1,
+    unitPriceCents: 1,
+    totalCents: 1,
+    role: 'admin',
+  });
+
+  // Scenario C: Malicious negative quantity trying to add stock or earn credit
+  await sendOrder('Negative Quantity Attack', { sku: 'sku-book', quantity: -5 });
+
+  // Scenario D: Exceeding remaining stock (only 2 left out of 5)
+  await sendOrder('Over-Stock Request', { sku: 'sku-book', quantity: 3 });
+} finally {
+  server.close();
+}
+```
+::::
 
 Run the experiment from your terminal:
 

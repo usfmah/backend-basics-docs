@@ -95,7 +95,12 @@ Because microtasks drain **before** returning control to the event loop, recursi
 
 ## Tracing Execution Order Step by Step
 
-Trace this snippet mentally before checking the explanation:
+Trace this snippet mentally before checking the explanation below:
+
+- **File:** `phase-trace-example.mjs` (**Create** — complete executable script)
+- **Architectural layer:** Node.js event loop and microtask scheduler
+- **Responsibility:** Demonstrate exact interleaving of synchronous code, `process.nextTick`, Promise microtasks, `readFile` (Poll), `setImmediate` (Check), and `setTimeout(..., 0)` (Timers)
+- **Dependencies / imports:** `node:fs` (`readFile`)
 
 ```js
 import { readFile } from 'node:fs';
@@ -118,7 +123,7 @@ readFile(import.meta.filename, () => {
 console.log('J: sync end');
 ```
 
-Walkthrough of what happens:
+**Walkthrough of what happens:**
 
 1. Synchronous top-level code runs first: **`A`**, then **`J`**.
 2. Before entering the event loop's next phase, microtasks drain in strict priority order: **`E`** (`nextTick`), then **`D`** (`Promise`).
@@ -127,15 +132,240 @@ Walkthrough of what happens:
 5. Immediately after `F` returns, its Promise microtask drains: **`I`**.
 6. Because the loop is now leaving the **Poll** phase, it moves directly to the **Check** phase before wrapping around to Timers. Therefore, inside an I/O callback, **`H`** (`setImmediate`) is **guaranteed** to run before **`G`** (`setTimeout 0`).
 
-## Executable Experiment: Measuring Event-Loop Lag Under Blocking vs. Yielded Work
+**Verification:** Run `node phase-trace-example.mjs` several times to observe that `A -> J -> E -> D` and `F -> I -> H -> G` are 100% deterministic, even if `B` and `C` occasionally trade places.
 
-Let's measure event-loop health using Node.js's built-in `monitorEventLoopDelay` from `node:perf_hooks` and an HTTP-like timer probe. We will compare two workloads:
-1. A synchronous CPU loop that blocks the main thread for ~180ms.
-2. The same total work chunked across ticks using `setImmediate`, letting timers and I/O breathe.
+::::exercise{id="ex-m02-event-loop-order" type="predict-output" title="Predict Event Loop & Microtask Execution Order"}
+Read this script carefully and write down the exact six lines printed to `stdout`, in order, before running it:
 
-- **Filename:** `event-loop-lag-lab.mjs`
-- **Dependencies:** Node.js 24 built-ins only (`node:perf_hooks`, `node:crypto`)
-- **Command:** `node event-loop-lag-lab.mjs`
+```js
+// Exercise snippet (predict-order.mjs)
+import { stat } from 'node:fs';
+
+stat(import.meta.filename, () => {
+  setTimeout(() => console.log('1: timer'), 0);
+  setImmediate(() => console.log('2: immediate'));
+  Promise.resolve().then(() => console.log('3: promise'));
+  process.nextTick(() => console.log('4: nextTick'));
+  console.log('5: inside stat callback');
+});
+
+console.log('6: top-level sync');
+```
+
+:::hint{title="Start with the synchronous call stack"}
+`stat(...)` dispatches work to the libuv thread pool and returns immediately. Which `console.log` runs synchronously before the event loop even starts?
+:::
+
+:::hint{title="Apply the Poll -> Microtasks -> Check -> Timers rule"}
+Inside the `stat` callback (Poll phase), synchronous statements finish first, then `process.nextTick` drains completely before Promise microtasks, and finally the event loop transitions from Poll directly into Check (`setImmediate`) before looping back around to Timers (`setTimeout`).
+:::
+
+:::solution
+Exact deterministic output:
+
+```text
+6: top-level sync
+5: inside stat callback
+4: nextTick
+3: promise
+2: immediate
+1: timer
+```
+
+**Why this order is guaranteed:**
+1. `6` runs on the initial top-level call stack after scheduling the async `stat` work.
+2. When libuv finishes `stat`, the Poll phase runs the callback synchronously, printing `5`.
+3. Immediately as the callback returns (before leaving the Poll phase), Node drains the `nextTick` queue (`4`) and then the Promise microtask queue (`3`).
+4. Leaving Poll, libuv enters the Check phase and runs `setImmediate` (`2`).
+5. On the next tick, libuv enters the Timers phase and fires `setTimeout(..., 0)` (`1`).
+
+**Verification:** Save the snippet as `predict-order.mjs` and run `node predict-order.mjs` multiple times to confirm all six lines print identically every run.
+:::
+::::
+
+## Guided Lab: Measuring Event-Loop Lag Under Blocking vs. Yielded Work
+
+Let's measure event-loop health quantitatively using Node.js's built-in `monitorEventLoopDelay` from `node:perf_hooks` and a periodic timer-jitter probe. We will construct `event-loop-lag-lab.mjs` incrementally in four steps so every measurement mechanism is crystal clear before we interpret the numbers.
+
+### Step 1: Build the Timer-Jitter Probe
+
+First, create the probe that fires every `20ms` for `durationMs` and records how late each tick actually arrived relative to its scheduled wall-clock deadline.
+
+- **File:** `event-loop-lag-lab.mjs` (**Create** — partial, Step 1 of 4)
+- **Architectural layer:** Runtime observability / performance benchmark harness
+- **Responsibility:** Import Node.js built-ins and measure maximum event-loop stall seen by a `20ms` interval timer
+- **Dependencies / imports:** `node:perf_hooks` (`monitorEventLoopDelay`), `node:crypto` (`pbkdf2`), `node:util` (`promisify`)
+
+```js
+// event-loop-lag-lab.mjs (Step 1 of 4)
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { pbkdf2 } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const pbkdf2Async = promisify(pbkdf2);
+
+function measureTimerJitter(durationMs) {
+  return new Promise((resolve) => {
+    const lags = [];
+    const intervalMs = 20;
+    let expected = performance.now() + intervalMs;
+
+    const timer = setInterval(() => {
+      const now = performance.now();
+      lags.push(Math.max(0, now - expected));
+      expected = now + intervalMs;
+    }, intervalMs);
+
+    setTimeout(() => {
+      clearInterval(timer);
+      const maxLag = lags.length ? Math.max(...lags) : 0;
+      resolve({ ticks: lags.length, maxLagMs: Number(maxLag.toFixed(1)) });
+    }, durationMs);
+  });
+}
+```
+
+**How it works and invariants:** On an idle event loop over `300ms`, a `20ms` interval should fire ~14 times with `maxLagMs` close to `1–3ms`. Whenever synchronous JavaScript hogs the call stack, the Timers phase cannot run, so fewer ticks fire and `now - expected` spikes directly by the duration of the stall. Clearing the interval in `setTimeout` guarantees no dangling timer keeps the Node.js process alive.
+
+### Step 2: Implement Synchronous Busy-Wait and Cooperative Chunking
+
+Next, add two CPU workloads doing the exact same total work (`180ms`): one blocks the call stack uninterrupted, and the other slices work into `10ms` pieces separated by `setImmediate`.
+
+- **File:** `event-loop-lag-lab.mjs` (**Modify** — append Step 2 of 4)
+- **Architectural layer:** Synthetic CPU workload generators
+- **Responsibility:** Compare monopolizing the single V8 thread against cooperatively yielding back to libuv between slices
+- **Dependencies / imports:** Uses global `performance.now()` and `setImmediate`
+
+```js
+function busyWaitMs(ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    // Deliberately pegging the single JS thread
+  }
+}
+
+async function chunkedWork(chunks, msPerChunk) {
+  for (let i = 0; i < chunks; i++) {
+    busyWaitMs(msPerChunk);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+```
+
+**Why `setImmediate` instead of `Promise.resolve()`:** `await new Promise((resolve) => setImmediate(resolve))` places the loop continuation in libuv's **Check** phase of the event loop, allowing pending Timers and Poll I/O callbacks to execute between every `10ms` chunk.
+
+::::exercise{id="ex-m02-microtask-starvation-bug" type="find-the-bug" title="Why Yielding with Promise.resolve() Still Starves the Event Loop"}
+Suppose a developer tries to "simplify" `chunkedWork` by replacing `setImmediate` with `await Promise.resolve()`:
+
+```js
+// Exercise starter (buggy cooperative yield)
+async function buggyChunkedWork(chunks, msPerChunk) {
+  for (let i = 0; i < chunks; i++) {
+    busyWaitMs(msPerChunk);
+    await Promise.resolve();
+  }
+}
+```
+
+If you run `buggyChunkedWork(18, 10)` alongside `measureTimerJitter(300)`, what happens to `maxLagMs` and `ticks`, and why does `await Promise.resolve()` completely fail to unblock timers and incoming HTTP sockets?
+
+:::hint{title="Which queue does await Promise.resolve() use?"}
+`await Promise.resolve()` schedules the next loop iteration in the **Promise microtask queue**, not a libuv macrotask phase.
+:::
+
+:::hint{title="When does libuv advance to the Timers or Poll phase?"}
+Remember the event loop rule: V8 drains the **entire** microtask queue until it is empty before returning control to libuv's next phase.
+:::
+
+:::solution
+**What happens:** `maxLagMs` stays at ~`165–180ms` and `ticks` drops to ~`6`, identical to the unchunked synchronous `busyWaitMs(180)`!
+
+**Why it fails:** Every iteration finishes `busyWaitMs(10)` and immediately queues the next iteration onto the **Promise microtask queue**. Because Node.js drains the microtask queue *completely* before libuv can advance to the Timers or Poll phase, all 18 microtasks execute back-to-back in a single unbroken 180ms block. Incoming HTTP requests and `setInterval` timers never get a turn until the entire loop terminates.
+
+**Fix:** Yield with a macrotask phase boundary such as `await new Promise((resolve) => setImmediate(resolve))` (or better yet, offload genuine CPU work to `node:worker_threads` or a dedicated background worker process).
+
+**Verification:** Test `buggyChunkedWork(10, 10)` in `event-loop-lag-lab.mjs` and observe `maxLagMs` jump to ~`90–100ms`, whereas `setImmediate` keeps `maxLagMs` near `10–12ms`.
+:::
+::::
+
+### Step 3: Run Cases 1 & 2 Under `monitorEventLoopDelay`
+
+Now create `runExperiment()` to enable libuv's high-resolution delay histogram and execute Case 1 (sync blocking) and Case 2 (chunked yielding).
+
+- **File:** `event-loop-lag-lab.mjs` (**Modify** — append Step 3 of 4)
+- **Architectural layer:** Experiment runner (main-thread workloads)
+- **Responsibility:** Enable `monitorEventLoopDelay` and capture timer jitter for synchronous blocking vs. chunked yielding
+- **Dependencies / imports:** Uses `monitorEventLoopDelay`, `measureTimerJitter`, `busyWaitMs`, `chunkedWork`
+
+```js
+async function runExperiment() {
+  const histogram = monitorEventLoopDelay({ resolution: 10 });
+  histogram.enable();
+
+  // Case 1: Blocking the event loop synchronously
+  const probe1 = measureTimerJitter(300);
+  setTimeout(() => busyWaitMs(180), 40);
+  const res1 = await probe1;
+  console.log('1. Sync blocking (180ms busy loop):', res1);
+
+  // Case 2: Chunked work yielding to event loop via setImmediate
+  const probe2 = measureTimerJitter(300);
+  setTimeout(() => {
+    void chunkedWork(18, 10);
+  }, 40);
+  const res2 = await probe2;
+  console.log('2. Chunked work (18 x 10ms with setImmediate):', res2);
+```
+
+**How it works:** Notice `probe1` starts *before* `busyWaitMs(180)` triggers at `40ms`, capturing the exact moment the loop freezes mid-flight. The `void` operator in Case 2 signals intentionally launching an async background loop while `probe2` observes its effect on the event loop.
+
+### Step 4: Add Case 3 (libuv Thread Pool Offload) and Report p99 Delay
+
+Finish `runExperiment()` by running four concurrent `pbkdf2Async` hashes on libuv's worker thread pool and printing the 99th-percentile event-loop delay across the entire run.
+
+- **File:** `event-loop-lag-lab.mjs` (**Modify** — complete `runExperiment()` and invoke it, Step 4 of 4)
+- **Architectural layer:** Experiment runner (native thread-pool offload + telemetry summary)
+- **Responsibility:** Prove that async native crypto offloaded to libuv's worker threads keeps main-thread event-loop lag near zero, then disable the histogram cleanly
+- **Dependencies / imports:** Uses `pbkdf2Async` and `histogram` from Steps 1 and 3
+
+```js
+  // Case 3: Offloading crypto to libuv thread pool (4 concurrent jobs)
+  const start = performance.now();
+  const probe3 = measureTimerJitter(300);
+  await Promise.all(
+    Array.from({ length: 4 }, (_, i) =>
+      pbkdf2Async(`password-${i}`, 'static-salt', 100_000, 32, 'sha256'),
+    ),
+  );
+  const cryptoMs = Number((performance.now() - start).toFixed(1));
+  const res3 = await probe3;
+  console.log('3. Async pbkdf2 on libuv pool:', { cryptoMs, ...res3 });
+
+  histogram.disable();
+  console.log(
+    '4. Overall event loop delay p99 (ms):',
+    (histogram.percentile(99) / 1e6).toFixed(1),
+  );
+}
+
+await runExperiment();
+```
+
+**Why `histogram.disable()` and `/ 1e6` matter:** `monitorEventLoopDelay` reports latencies in **nanoseconds**, so dividing by `1e6` converts to milliseconds. Always call `histogram.disable()` when done in short-lived scripts (in production servers, you sample and reset the histogram periodically to export p99 lag metrics to Prometheus).
+
+**Verify the complete script:** Run `node event-loop-lag-lab.mjs`:
+
+```text
+1. Sync blocking (180ms busy loop): { ticks: 6, maxLagMs: 165.4 }
+2. Chunked work (18 x 10ms with setImmediate): { ticks: 14, maxLagMs: 12.1 }
+3. Async pbkdf2 on libuv pool: { cryptoMs: 88.2, ticks: 14, maxLagMs: 4.3 }
+4. Overall event loop delay p99 (ms): 182.5
+```
+
+*(Exact numbers vary slightly by CPU speed.)* Notice how Case 1 dropped ~8 timer ticks and stalled by ~165ms, Case 2 cut max lag by >10x using `setImmediate`, and Case 3 executed four expensive cryptographic hashes in parallel on libuv's worker pool while keeping main-thread lag at just a few milliseconds.
+
+::::complete-implementation{id="impl-m02-event-loop-lag-lab" file="event-loop-lag-lab.mjs" title="Complete event-loop-lag-lab.mjs"}
+Compare your incrementally assembled script against this complete reference implementation.
 
 ```js
 // event-loop-lag-lab.mjs
@@ -218,20 +448,7 @@ async function runExperiment() {
 
 await runExperiment();
 ```
-
-**Expected output (exact numbers vary slightly by CPU speed):**
-
-```text
-1. Sync blocking (180ms busy loop): { ticks: 6, maxLagMs: 165.4 }
-2. Chunked work (18 x 10ms with setImmediate): { ticks: 14, maxLagMs: 12.1 }
-3. Async pbkdf2 on libuv pool: { cryptoMs: 88.2, ticks: 14, maxLagMs: 4.3 }
-4. Overall event loop delay p99 (ms): 182.5
-```
-
-Notice what just happened:
-- In Case 1, a single 180ms synchronous loop caused our 20ms periodic timer to miss ~8 ticks completely and experience ~160–180ms of lag. In an HTTP server, every in-flight request stalls by that same 180ms.
-- In Case 2, doing the exact same 180ms of total CPU work in 10ms slices yielded via `setImmediate` cut max event-loop lag by more than 10x.
-- In Case 3, running four heavy `pbkdf2` hashes via libuv's thread pool kept the main JS thread almost completely unblocked (`maxLagMs` near a few milliseconds).
+::::
 
 ## Engineering Trade-Offs: Handling CPU-Bound Work in Node.js
 
@@ -246,6 +463,35 @@ When a backend genuinely needs CPU-heavy computation (such as parsing a large PD
 
 For DocuFlow, our HTTP API process handles fast request validation, auth, and database I/O on the event loop, while expensive PDF parsing runs asynchronously in a background processing pipeline (covered in Module 7).
 
+::::exercise{id="ex-m02-cpu-offload-design" type="design-challenge" title="Diagnose Single-Core Saturation & Health Probe Timeouts"}
+A NestJS API deployed on an 8-core server reports the following symptoms during peak traffic:
+- Core 0 hits **100% CPU**, while Cores 1–7 sit near **0% CPU**.
+- Whenever a user triggers `POST /reports/export` (which synchronously builds a 40 MB JSON payload and runs a complex regex over 50,000 rows), `GET /health` takes **4 seconds** to respond and Kubernetes restarts the pod.
+
+Using the Node.js runtime architecture from this lesson, explain:
+1. Why 7 of the 8 CPU cores sit completely idle while `/health` stalls.
+2. Two distinct architectural fixes (one short-term/process-level and one structural/workload-isolation fix), including the trade-offs of each.
+
+:::hint{title="Connect the symptoms to V8's single call stack"}
+How many threads execute JavaScript (`JSON.stringify`, regex matching, Express route callbacks) inside a single Node.js process?
+:::
+
+:::hint{title="Separate I/O API latency from heavy CPU work"}
+Think about both keeping the HTTP event loop unblocked (moving the export off the request thread) and utilizing multiple CPU cores for HTTP traffic or background processing.
+:::
+
+:::solution
+**1. Root cause diagnosis:**
+A single Node.js process runs all JavaScript execution—including `JSON.stringify`, regex evaluation, and HTTP route callbacks—on **one V8 main thread** scheduled on one OS core at a time. While `POST /reports/export` executes its synchronous 4-second serialization and regex work, that single call stack is completely blocked. Because libuv cannot return to the Poll phase, `GET /health` sits unread in the kernel socket queue for 4 seconds, while the other 7 CPU cores remain idle because neither libuv's thread pool nor extra Node.js processes are being used.
+
+**2. Two architectural fixes and trade-offs:**
+- **Structural fix (best primary solution — Asynchronous Background Worker Process):** Turn `POST /reports/export` into `202 Accepted` that enqueues an export job in PostgreSQL or Redis. A separate worker process (or pool of workers across the remaining CPU cores) streams rows in batches, generates the report file into object storage, and marks the job ready for download. **Trade-off:** Completely isolates API latency and `/health` probes from export load, and lets you retry failed exports—at the cost of async client UX (polling/download link) and managing a worker process.
+- **Process/thread-level fix (`node:worker_threads` + streaming + horizontal replicas):** Offload bounded CPU transforms to a pooled `Worker` thread (using `node:worker_threads`) so the main HTTP event loop stays free, stream the export in chunks instead of building a 40 MB in-memory JSON string, and run multiple API replicas (one per vCPU core behind a load balancer) so HTTP traffic utilizes all 8 cores. **Trade-off:** `worker_threads` avoids external queue infrastructure for short jobs, but shares process memory limits and crashes with the API pod if an export OOMs.
+
+**Verification:** Monitor `monitorEventLoopDelay` p99 during concurrent `POST /reports/export` load tests and confirm `/health` stays below 10ms while CPU load spreads across cores.
+:::
+::::
+
 ## Common Mistakes and Production Failure Scenarios
 
 1. **Calling synchronous `fs.*Sync` or `crypto.*Sync` inside request handlers.** `readFileSync` is acceptable during one-time process startup before `server.listen()`, never inside an HTTP route handler.
@@ -254,12 +500,9 @@ For DocuFlow, our HTTP API process handles fast request validation, auth, and da
 4. **Thread-pool saturation via `UV_THREADPOOL_SIZE`.** Running dozens of concurrent `scrypt` calls on the default 4-thread pool can starve `dns.lookup` for outgoing HTTP calls, causing mysterious timeouts to external services. Monitor thread-pool usage and rate-limit expensive crypto routes.
 5. **Recursive `process.nextTick` loops.** Accidentally recursing through `process.nextTick` locks the event loop in the microtask drain phase, causing Kubernetes/load-balancer health probes to time out even while the process appears "alive."
 
-## Exercises and Knowledge Checks
+## Independent Exploration Prompt
 
-1. **Phase prediction:** Write a 12-line script with `console.log`, `process.nextTick`, `Promise.resolve().then`, `setTimeout(..., 0)`, and `setImmediate` inside an `fs.stat` callback. Predict the exact line-by-line output before running it with `node`, then verify your prediction.
-2. **Thread-pool experiment:** Modify Case 3 of `event-loop-lag-lab.mjs` to launch **8** concurrent `pbkdf2Async` calls instead of 4. Run it first with default settings (`node event-loop-lag-lab.mjs`) and then with `UV_THREADPOOL_SIZE=8 node event-loop-lag-lab.mjs` (on a machine with >= 4 cores). Compare `cryptoMs` and explain the wave pattern you observe when 8 tasks share 4 worker threads.
-3. **Diagnosis scenario:** A NestJS API shows 100% usage on 1 CPU core, 0% on the remaining 7 cores, and `/health` suddenly takes 4 seconds to respond whenever a user exports a report. Using the architecture diagram in this lesson, explain why 7 CPU cores sit idle and identify two ways to fix the bottleneck.
-4. **Microtask starvation test:** Why does replacing `setImmediate` with `Promise.resolve()` inside `chunkedWork` in `event-loop-lag-lab.mjs` fail to reduce `maxLagMs`? Test the change carefully with a small chunk count (e.g., 10 chunks of 10ms) and verify your explanation.
+- **Thread-pool wave experiment:** Modify Case 3 of `event-loop-lag-lab.mjs` to launch **8** concurrent `pbkdf2Async` calls instead of 4. Run it first with default settings (`node event-loop-lag-lab.mjs`) and then with `UV_THREADPOOL_SIZE=8 node event-loop-lag-lab.mjs` on a multi-core machine. Compare `cryptoMs` and observe the two-wave queueing pattern when 8 tasks share 4 worker threads.
 
 ## References and Further Reading
 

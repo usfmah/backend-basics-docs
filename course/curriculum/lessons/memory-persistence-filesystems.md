@@ -142,7 +142,11 @@ Let's run a hands-on experiment using **Node.js 24 built-ins only** inside a tem
 
 Save this file as `persistence-durability-lab.mjs`:
 
-```js
+**Assembly guide for `persistence-durability-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Prepare a temporary filesystem experiment with a monotonic clock and memory formatter.**
+
+```js part=build-memory-persistence-filesystems-persistence-durability-lab-mjs
 // Filename: persistence-durability-lab.mjs
 // Dependencies: Node.js 24 built-ins only
 import fs from 'node:fs/promises';
@@ -153,7 +157,13 @@ import { performance } from 'node:perf_hooks';
 function formatMB(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+```
 
+Use the OS temp root so timing and inode observations refer to that filesystem. An in-memory mount can be fast even when you request synchronization. Inspect the printed directory before interpreting results.
+
+**2 · Write a replacement next to the target and flush its contents before publication.**
+
+```js part=build-memory-persistence-filesystems-persistence-durability-lab-mjs
 // Atomic write-temp -> fsync -> rename -> fsync(dir)
 async function atomicWriteFile(targetPath, content) {
   const dir = path.dirname(targetPath);
@@ -166,7 +176,24 @@ async function atomicWriteFile(targetPath, content) {
   } finally {
     await handle.close();
   }
+```
 
+The original name still resolves to the old file if writing fails. Finally closes the descriptor. This assumes one writer and a private directory. For concurrent creation use exclusive opens and handle collisions.
+
+::::exercise{id="build-memory-persistence-filesystems-persistence-durability-lab-mjs-3" type="your-turn" title="Publish the replacement and request directory persistence"}
+
+Continue `persistence-durability-lab.mjs` at the current insertion point. Finish atomicWriteFile. Rename tmpPath over targetPath and sync the parent dir through a read handle. Close it even on failure. Report when durability is uncertain.
+
+:::hint
+Use fs.rename before opening the directory. The file and directory have separate metadata.
+:::
+
+:::hint
+Nest try/finally inside a catch. A failed directory sync comes after readers can see the replacement.
+:::
+
+:::solution
+```js part=build-memory-persistence-filesystems-persistence-durability-lab-mjs
   await fs.rename(tmpPath, targetPath); // Atomic inode pointer swap in directory
 
   // Flush parent directory metadata (supported on Linux/macOS; ignored on platforms that forbid dir fsync)
@@ -177,11 +204,19 @@ async function atomicWriteFile(targetPath, content) {
     } finally {
       await dirHandle.close();
     }
-  } catch {
-    // Some filesystems/OSes do not support fsync on directory handles
+  } catch (error) {
+    console.warn("Directory durability uncertain", error.code);
   }
 }
+```
 
+A rename changes which file a fresh open sees. A directory sync asks storage to retain the name change across a crash. A warning allows this lab to continue on unsupported systems. A durable service must surface uncertainty to the caller. Check for version 3 below even if a warning appears.
+:::
+::::
+
+**4 · Isolate files and sample memory before allocating the records.**
+
+```js part=build-memory-persistence-filesystems-persistence-durability-lab-mjs
 const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'backend-fs-lab-'));
 console.log(`Working directory: ${workDir}\n`);
 
@@ -191,7 +226,13 @@ try {
   console.log('[1. Volatile Process Memory]');
   console.log(`  RSS (Total physical RAM mapped) : ${formatMB(mem.rss)}`);
   console.log(`  V8 Heap Used (Live JS objects)  : ${formatMB(mem.heapUsed)}\n`);
+```
 
+RSS includes resident memory outside the managed heap. Check the units before comparing. The surrounding try remains open so cleanup can run after any later failure.
+
+**5 · Time fifty appends to establish a buffered baseline.**
+
+```js part=build-memory-persistence-filesystems-persistence-durability-lab-mjs
   // 2. Compare buffered page-cache writes vs fsync-durable writes
   const RECORD = JSON.stringify({ event: 'document.created', ts: Date.now(), pad: 'x'.repeat(512) }) + '\n';
   const COUNT = 50;
@@ -204,7 +245,24 @@ try {
   }
   const bufferedMs = performance.now() - t1;
   await bufferedHandle.close();
+```
 
+Awaiting writes keeps one operation in flight. Completion can mean the OS accepted bytes in cache. Inspect that the close occurs outside the measured loop. For production, close in finally even if a write fails.
+
+::::exercise{id="build-memory-persistence-filesystems-persistence-durability-lab-mjs-6" type="your-turn" title="Measure the cost of a stronger acknowledgement"}
+
+Continue `persistence-durability-lab.mjs` at the current insertion point. Repeat the timed loop using durable.log. Sync each record before submitting another. Report total time and per-record means for both loops and the ratio.
+
+:::hint
+Use the same COUNT, RECORD and append mode for both measurements.
+:::
+
+:::hint
+Call sync on the handle inside the loop. Guard division by a near-zero baseline.
+:::
+
+:::solution
+```js part=build-memory-persistence-filesystems-persistence-durability-lab-mjs
   const durablePath = path.join(workDir, 'durable.log');
   const durableHandle = await fs.open(durablePath, 'a');
   const t2 = performance.now();
@@ -219,7 +277,15 @@ try {
   console.log(`  Buffered (OS Page Cache only) : ${bufferedMs.toFixed(2)} ms (${(bufferedMs / COUNT).toFixed(3)} ms/op)`);
   console.log(`  Durable (fsync per write)     : ${durableMs.toFixed(2)} ms (${(durableMs / COUNT).toFixed(3)} ms/op)`);
   console.log(`  Slowdown factor               : ${(durableMs / Math.max(bufferedMs, 0.01)).toFixed(1)}x\n`);
+```
 
+A sync at the end would measure one batch commit. Per-record sync reduces the amount of acknowledged work exposed to a crash, at a throughput cost. Run twice and compare the number of sync calls even if the timing order changes.
+:::
+::::
+
+**7 · Use inode identity to distinguish overwrite from replacement and remove the scratch directory.**
+
+```js part=build-memory-persistence-filesystems-persistence-durability-lab-mjs
   // 3. Observe inode behavior: in-place overwrite vs atomic rename
   const configPath = path.join(workDir, 'workspace.json');
   await fs.writeFile(configPath, JSON.stringify({ version: 1 }), 'utf8');
@@ -242,6 +308,105 @@ try {
   await fs.rm(workDir, { recursive: true, force: true });
 }
 ```
+
+Compare all three stat snapshots. A fresh open should see version 3. Different file identity demonstrates a name change on ordinary Unix filesystems. It cannot demonstrate survival after power loss.
+
+::::complete-implementation{id="build-memory-persistence-filesystems-persistence-durability-lab-mjs" file="persistence-durability-lab.mjs" title="persistence-durability-lab.mjs" assembled="true"}
+```js
+// Filename: persistence-durability-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+
+function formatMB(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+// Atomic write-temp -> fsync -> rename -> fsync(dir)
+async function atomicWriteFile(targetPath, content) {
+  const dir = path.dirname(targetPath);
+  const tmpPath = path.join(dir, `.${path.basename(targetPath)}.tmp.${process.pid}.${Date.now()}`);
+
+  const handle = await fs.open(tmpPath, 'w');
+  try {
+    await handle.writeFile(content, 'utf8');
+    await handle.sync(); // Flush file bytes + metadata to non-volatile storage
+  } finally {
+    await handle.close();
+  }
+  await fs.rename(tmpPath, targetPath); // Atomic inode pointer swap in directory
+
+  // Flush parent directory metadata (supported on Linux/macOS; ignored on platforms that forbid dir fsync)
+  try {
+    const dirHandle = await fs.open(dir, 'r');
+    try {
+      await dirHandle.sync();
+    } finally {
+      await dirHandle.close();
+    }
+  } catch (error) {
+    console.warn("Directory durability uncertain", error.code);
+  }
+}
+const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'backend-fs-lab-'));
+console.log(`Working directory: ${workDir}\n`);
+
+try {
+  // 1. Inspect volatile process RAM
+  const mem = process.memoryUsage();
+  console.log('[1. Volatile Process Memory]');
+  console.log(`  RSS (Total physical RAM mapped) : ${formatMB(mem.rss)}`);
+  console.log(`  V8 Heap Used (Live JS objects)  : ${formatMB(mem.heapUsed)}\n`);
+  // 2. Compare buffered page-cache writes vs fsync-durable writes
+  const RECORD = JSON.stringify({ event: 'document.created', ts: Date.now(), pad: 'x'.repeat(512) }) + '\n';
+  const COUNT = 50;
+
+  const bufferedPath = path.join(workDir, 'buffered.log');
+  const bufferedHandle = await fs.open(bufferedPath, 'a');
+  const t1 = performance.now();
+  for (let i = 0; i < COUNT; i++) {
+    await bufferedHandle.write(RECORD);
+  }
+  const bufferedMs = performance.now() - t1;
+  await bufferedHandle.close();
+  const durablePath = path.join(workDir, 'durable.log');
+  const durableHandle = await fs.open(durablePath, 'a');
+  const t2 = performance.now();
+  for (let i = 0; i < COUNT; i++) {
+    await durableHandle.write(RECORD);
+    await durableHandle.sync(); // Force commit to storage on every record
+  }
+  const durableMs = performance.now() - t2;
+  await durableHandle.close();
+
+  console.log(`[2. Buffered Page Cache vs. fsync() x${COUNT} writes]`);
+  console.log(`  Buffered (OS Page Cache only) : ${bufferedMs.toFixed(2)} ms (${(bufferedMs / COUNT).toFixed(3)} ms/op)`);
+  console.log(`  Durable (fsync per write)     : ${durableMs.toFixed(2)} ms (${(durableMs / COUNT).toFixed(3)} ms/op)`);
+  console.log(`  Slowdown factor               : ${(durableMs / Math.max(bufferedMs, 0.01)).toFixed(1)}x\n`);
+  // 3. Observe inode behavior: in-place overwrite vs atomic rename
+  const configPath = path.join(workDir, 'workspace.json');
+  await fs.writeFile(configPath, JSON.stringify({ version: 1 }), 'utf8');
+  const statInitial = await fs.stat(configPath);
+
+  // Dangerous in-place overwrite (mutates existing inode; vulnerable to torn writes)
+  await fs.writeFile(configPath, JSON.stringify({ version: 2 }), 'utf8');
+  const statAfterOverwrite = await fs.stat(configPath);
+
+  // Safe atomic replacement (creates new inode, syncs it, swaps directory entry)
+  await atomicWriteFile(configPath, JSON.stringify({ version: 3 }));
+  const statAfterAtomic = await fs.stat(configPath);
+
+  console.log('[3. Inode Identity Inspection]');
+  console.log(`  Initial inode                 : ${statInitial.ino}`);
+  console.log(`  After in-place writeFile()    : ${statAfterOverwrite.ino} (same inode: ${statInitial.ino === statAfterOverwrite.ino})`);
+  console.log(`  After atomicWriteFile()       : ${statAfterAtomic.ino} (new inode swapped: ${statInitial.ino !== statAfterAtomic.ino})`);
+  console.log(`  Final file contents           : ${await fs.readFile(configPath, 'utf8')}`);
+} finally {
+  await fs.rm(workDir, { recursive: true, force: true });
+}
+```
+::::
 
 Run the experiment:
 

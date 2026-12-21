@@ -140,6 +140,170 @@ To demystify NestJS completely, let's write a 70-line Node.js script with **zero
 - **Dependencies:** Node.js 24 built-ins only (`node:http`)
 - **Command:** `node mini-nestjs-metadata-lab.mjs`
 
+**Assembly guide for `mini-nestjs-metadata-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Associate metadata with the class object so the router can discover it later.**
+
+```js part=build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs
+// mini-nestjs-metadata-lab.mjs
+import http from 'node:http';
+
+// 1. Minimal reflect-metadata equivalent backed by WeakMap
+const metadataStore = new WeakMap();
+
+function defineMetadata(key, value, target) {
+  let map = metadataStore.get(target);
+  if (!map) {
+    map = new Map();
+    metadataStore.set(target, map);
+  }
+  map.set(key, value);
+}
+
+function getMetadata(key, target) {
+  return metadataStore.get(target)?.get(key);
+}
+```
+
+A WeakMap uses object identity. Two constructors with the same name still have different entries. Check that writing a second key retains the first value for the same target.
+
+**2 · Record the prefix separately from individual method paths.**
+
+```js part=build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs
+// 2. Decorator functions (simplified model of @Controller / @Get)
+function Controller(prefix) {
+  return (targetClass) => {
+    defineMetadata('controller:prefix', prefix, targetClass);
+  };
+}
+```
+
+Calling the outer function captures configuration. The returned function records it when applied to a class. This model stores both entries on the constructor to keep discovery small.
+
+::::exercise{id="build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs-3" type="your-turn" title="Accumulate multiple GET registrations"}
+
+Continue `mini-nestjs-metadata-lab.mjs` at the current insertion point. Implement Get(subPath = '') returning a function of targetClass and methodName. Append a GET descriptor with subPath and handlerName under controller:routes without losing previous routes.
+
+:::hint
+Look up the current array before writing it back.
+:::
+
+:::hint
+Default a missing entry to an empty list. Record the handler name for later instance lookup.
+:::
+
+:::solution
+```js part=build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs
+function Get(subPath = '') {
+  return (targetClass, methodName) => {
+    const routes = getMetadata('controller:routes', targetClass) ?? [];
+    routes.push({ method: 'GET', subPath, handlerName: methodName });
+    defineMetadata('controller:routes', routes, targetClass);
+  };
+}
+```
+
+Apply Get twice below and inspect getMetadata('controller:routes', HealthController). Expect two entries. Replacing the array with only the last descriptor makes the first URL disappear.
+:::
+::::
+
+**4 · Register two handlers without TypeScript decorator syntax.**
+
+```js part=build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs
+// 3. A controller class decorated manually (works in plain Node.js without tsc)
+class HealthController {
+  status() {
+    return { status: 'ok', service: 'mini-nest' };
+  }
+  ready() {
+    return { status: 'ready', checks: { memory: 'ok' } };
+  }
+}
+
+Controller('/health')(HealthController);
+Get('')(HealthController, 'status');
+Get('/ready')(HealthController, 'ready');
+```
+
+These calls describe routes without invoking either handler. Removing the ready registration should change discovery even though the method still exists.
+
+**5 · Compile the descriptors into a map once when the server starts.**
+
+```js part=build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs
+// 4. Framework bootstrap: read metadata once and build route table
+function createMiniApp(controllerClasses) {
+  const routeTable = new Map();
+
+  for (const CtrlClass of controllerClasses) {
+    const prefix = getMetadata('controller:prefix', CtrlClass) ?? '';
+    const routes = getMetadata('controller:routes', CtrlClass) ?? [];
+    const instance = new CtrlClass();
+
+    for (const route of routes) {
+      const fullPath = `${prefix}${route.subPath}` || '/';
+      const key = `${route.method} ${fullPath}`;
+      routeTable.set(key, () => instance[route.handlerName]());
+      console.log(`Mapped route: ${key} -> ${CtrlClass.name}.${route.handlerName}()`);
+    }
+  }
+```
+
+The closure performs the call through the instance, retaining its receiver. Note that a duplicate key overwrites an earlier handler here. A real bootstrap can reject duplicates instead. Inspect the two logged keys.
+
+::::exercise{id="build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs-6" type="your-turn" title="Dispatch by method and pathname"}
+
+Continue `mini-nestjs-metadata-lab.mjs` at the current insertion point. Return an HTTP server from createMiniApp. Parse req.url against a loopback origin, select the matching handler and send JSON. Unknown routes return a 404 object with statusCode and message. Close the function.
+
+:::hint
+Use the same key format as registration. Query parameters do not belong in the path.
+:::
+
+:::hint
+Return immediately after ending the 404 response. Call the stored closure only on a match.
+:::
+
+:::solution
+```js part=build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs
+  return http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const handler = routeTable.get(`${req.method} ${url.pathname}`);
+    if (!handler) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ statusCode: 404, message: 'Not Found' }));
+      return;
+    }
+    const body = JSON.stringify(handler());
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(body);
+  });
+}
+```
+
+Try /health?probe=1 and /missing with the client below. Expect 200 then 404. This abbreviated server expects synchronous handlers. A rejected promise would need explicit translation into an error response.
+:::
+::::
+
+**7 · Probe the discovered routes over loopback and close the server.**
+
+```js part=build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs
+// 5. Boot on ephemeral port (0), test with fetch(), and shut down cleanly
+const server = createMiniApp([HealthController]);
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+
+try {
+  for (const path of ['/health', '/health/ready', '/unknown']) {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`);
+    console.log(`GET ${path} -> ${res.status}`, await res.json());
+  }
+} finally {
+  await new Promise((resolve) => server.close(resolve));
+}
+```
+
+A real request exercises path parsing and serialization as well as discovery. Match each logged mapping to a request. A missing mapping should lead to a 404 even if the method exists.
+
+::::complete-implementation{id="build-why-frameworks-nestjs-architecture-mini-nestjs-metadata-lab-mjs" file="mini-nestjs-metadata-lab.mjs" title="mini-nestjs-metadata-lab.mjs" assembled="true"}
 ```js
 // mini-nestjs-metadata-lab.mjs
 import http from 'node:http';
@@ -159,14 +323,12 @@ function defineMetadata(key, value, target) {
 function getMetadata(key, target) {
   return metadataStore.get(target)?.get(key);
 }
-
-// 2. Decorator functions (identical pattern to NestJS @Controller / @Get)
+// 2. Decorator functions (simplified model of @Controller / @Get)
 function Controller(prefix) {
   return (targetClass) => {
     defineMetadata('controller:prefix', prefix, targetClass);
   };
 }
-
 function Get(subPath = '') {
   return (targetClass, methodName) => {
     const routes = getMetadata('controller:routes', targetClass) ?? [];
@@ -174,7 +336,6 @@ function Get(subPath = '') {
     defineMetadata('controller:routes', routes, targetClass);
   };
 }
-
 // 3. A controller class decorated manually (works in plain Node.js without tsc)
 class HealthController {
   status() {
@@ -188,7 +349,6 @@ class HealthController {
 Controller('/health')(HealthController);
 Get('')(HealthController, 'status');
 Get('/ready')(HealthController, 'ready');
-
 // 4. Framework bootstrap: read metadata once and build route table
 function createMiniApp(controllerClasses) {
   const routeTable = new Map();
@@ -205,7 +365,6 @@ function createMiniApp(controllerClasses) {
       console.log(`Mapped route: ${key} -> ${CtrlClass.name}.${route.handlerName}()`);
     }
   }
-
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const handler = routeTable.get(`${req.method} ${url.pathname}`);
@@ -219,7 +378,6 @@ function createMiniApp(controllerClasses) {
     res.end(body);
   });
 }
-
 // 5. Boot on ephemeral port (0), test with fetch(), and shut down cleanly
 const server = createMiniApp([HealthController]);
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -234,6 +392,7 @@ try {
   await new Promise((resolve) => server.close(resolve));
 }
 ```
+::::
 
 **Expected output:**
 

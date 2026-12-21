@@ -177,7 +177,11 @@ In this **Node.js 24 built-ins only** experiment:
 
 Save this file as `raw-http-wire-lab.mjs`:
 
-```js
+**Assembly guide for `raw-http-wire-lab.mjs`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Give a raw TCP client a predictable first response. Compute the JSON size before writing headers.**
+
+```js part=build-http-https-tls-raw-http-wire-lab-mjs
 // Filename: raw-http-wire-lab.mjs
 // Dependencies: Node.js 24 built-ins only
 import http from 'node:http';
@@ -195,7 +199,24 @@ const server = http.createServer((req, res) => {
     res.end(payload);
     return;
   }
+```
 
+The length tells the client where the body ends even when the socket stays open. Check that only the payload contributes bytes. Returning prevents a second response from being attempted.
+
+::::exercise{id="build-http-https-tls-raw-http-wire-lab-mjs-2" type="your-turn" title="Frame a stream without buffering it"}
+
+Continue `raw-http-wire-lab.mjs` at the current insertion point. Add /stream inside the same handler. Send 200 text/plain, write chunk-one and chunk-two each with a newline, and finish. Give unknown URLs an empty 404 and close the handler.
+
+:::hint
+Omit Content-Length for the stream. Use res.write for each piece.
+:::
+
+:::hint
+Call end after the writes. Return before the fallback. The empty fallback can declare zero length.
+:::
+
+:::solution
+```js part=build-http-https-tls-raw-http-wire-lab-mjs
   if (req.url === '/stream') {
     // Omitting content-length triggers HTTP/1.1 Transfer-Encoding: chunked automatically
     res.writeHead(200, { 'content-type': 'text/plain' });
@@ -208,14 +229,28 @@ const server = http.createServer((req, res) => {
   res.writeHead(404, { 'content-length': 0 });
   res.end();
 });
+```
 
+For this HTTP/1.1 GET, Node can apply chunked transfer coding. Each line has ten bytes, so look for hexadecimal a and the terminating zero chunk. Chunk boundaries need not coincide with network packets.
+:::
+::::
+
+**3 · Count accepted sockets independently of HTTP messages.**
+
+```js part=build-http-https-tls-raw-http-wire-lab-mjs
 server.on('connection', () => {
   tcpConnections += 1;
 });
 
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
+```
 
+A single connection callback can precede many request callbacks. Inspect the counter after the transcript. Binding locally keeps this unencrypted experiment off external interfaces.
+
+**4 · Build two request headers by hand on one socket. Ask the peer to close after the second.**
+
+```js part=build-http-https-tls-raw-http-wire-lab-mjs
 // Connect with a RAW TCP socket — no HTTP client library!
 const rawWireBytes = await new Promise((resolve, reject) => {
   const socket = net.createConnection({ host: '127.0.0.1', port }, () => {
@@ -237,7 +272,24 @@ const rawWireBytes = await new Promise((resolve, reject) => {
     // Brief delay so response 1 finishes cleanly before sending request 2
     setTimeout(() => socket.write(req2), 25);
   });
+```
 
+Each blank line completes a header section. Missing the final CRLF could leave the parser waiting. The short delay makes inspection convenient but cannot prove completion of the first response.
+
+::::exercise{id="build-http-https-tls-raw-http-wire-lab-mjs-5" type="predict-output" title="Recover the wire transcript"}
+
+Continue `raw-http-wire-lab.mjs` at the current insertion point. Collect bytes until end, reject on error, and close the listener. Predict how many status lines and accepted connections will appear. Print both the count and transcript with CRLF made visible.
+
+:::hint
+Accumulate Buffers inside the promise executor before closing its scope.
+:::
+
+:::hint
+Replace each carriage-return and newline pair with a marker and a real newline after decoding.
+:::
+
+:::solution
+```js part=build-http-https-tls-raw-http-wire-lab-mjs
   const chunks = [];
   socket.on('data', (chunk) => chunks.push(chunk));
   socket.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -252,6 +304,84 @@ console.log(`Total TCP connections accepted by server: ${tcpConnections} (for 2 
 console.log('--- RAW HTTP/1.1 WIRE TRANSCRIPT ---');
 console.log(visualized);
 ```
+
+Expect two 200 lines on one socket. One response ends by length, the other by its zero chunk. An early close can still yield a partial transcript, so inspect both endings before claiming success.
+:::
+::::
+
+::::complete-implementation{id="build-http-https-tls-raw-http-wire-lab-mjs" file="raw-http-wire-lab.mjs" title="raw-http-wire-lab.mjs" assembled="true"}
+```js
+// Filename: raw-http-wire-lab.mjs
+// Dependencies: Node.js 24 built-ins only
+import http from 'node:http';
+import net from 'node:net';
+
+let tcpConnections = 0;
+
+const server = http.createServer((req, res) => {
+  if (req.url === '/fixed') {
+    const payload = JSON.stringify({ mode: 'fixed-length', ok: true });
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(payload),
+    });
+    res.end(payload);
+    return;
+  }
+  if (req.url === '/stream') {
+    // Omitting content-length triggers HTTP/1.1 Transfer-Encoding: chunked automatically
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.write('chunk-one\n');
+    res.write('chunk-two\n');
+    res.end();
+    return;
+  }
+
+  res.writeHead(404, { 'content-length': 0 });
+  res.end();
+});
+server.on('connection', () => {
+  tcpConnections += 1;
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+// Connect with a RAW TCP socket — no HTTP client library!
+const rawWireBytes = await new Promise((resolve, reject) => {
+  const socket = net.createConnection({ host: '127.0.0.1', port }, () => {
+    // Request 1: keep TCP connection open after response
+    const req1 =
+      'GET /fixed HTTP/1.1\r\n' +
+      `Host: 127.0.0.1:${port}\r\n` +
+      'Connection: keep-alive\r\n' +
+      '\r\n';
+
+    // Request 2: sent on the SAME TCP socket, asking server to close afterward
+    const req2 =
+      'GET /stream HTTP/1.1\r\n' +
+      `Host: 127.0.0.1:${port}\r\n` +
+      'Connection: close\r\n' +
+      '\r\n';
+
+    socket.write(req1);
+    // Brief delay so response 1 finishes cleanly before sending request 2
+    setTimeout(() => socket.write(req2), 25);
+  });
+  const chunks = [];
+  socket.on('data', (chunk) => chunks.push(chunk));
+  socket.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+  socket.on('error', reject);
+});
+
+server.close();
+
+// Render invisible CRLF delimiters explicitly so you can inspect the exact wire format
+const visualized = rawWireBytes.replaceAll('\r\n', '<CRLF>\n');
+console.log(`Total TCP connections accepted by server: ${tcpConnections} (for 2 HTTP requests!)\n`);
+console.log('--- RAW HTTP/1.1 WIRE TRANSCRIPT ---');
+console.log(visualized);
+```
+::::
 
 Run the experiment:
 

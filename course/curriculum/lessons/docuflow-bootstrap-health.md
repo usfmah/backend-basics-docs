@@ -337,7 +337,11 @@ Now automate those exact checks so every future commit can be verified in under 
 
 Create `test/health.spec.ts`:
 
-```ts
+**Assembly guide for `test/health.spec.ts`.** Start with an empty file at this path. Keep the pieces in order, including your answers. Each piece is partial. Append it at the end of the preceding one, preserving indentation and open scopes. The first piece includes the initial imports, if any. Use the full listing only to compare your result.
+
+**1 · Load the compiled application in a Vitest suite using the same metadata support as production.**
+
+```ts part=build-docuflow-bootstrap-health-test-health-spec-ts
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NestFactory } from '@nestjs/core';
@@ -347,7 +351,13 @@ import { AppModule } from '../dist/app.module.js';
 
 describe('GET /health (compiled ESM integration)', () => {
   let app: NestExpressApplication;
+```
 
+Vitest transpiles test code, while tsc supplies decorator metadata for the application. Build first or dist may be missing or stale. The suite owns one app shared by its cases.
+
+**2 · Boot the real module graph without reserving a fixed port.**
+
+```ts part=build-docuflow-bootstrap-health-test-health-spec-ts
   beforeAll(async () => {
     app = await NestFactory.create<NestExpressApplication>(AppModule, {
       logger: false,
@@ -359,7 +369,13 @@ describe('GET /health (compiled ESM integration)', () => {
   afterAll(async () => {
     await app.close();
   });
+```
 
+init installs the routes. Supertest can issue requests against the underlying server. Await close so resources stop even after a failed assertion. Compare the disabled header with the bootstrap file to detect setup drift.
+
+**3 · Check the externally observable liveness contract.**
+
+```ts part=build-docuflow-bootstrap-health-test-health-spec-ts
   it('returns 200 OK with service health metadata and no x-powered-by header', async () => {
     const res = await request(app.getHttpServer())
       .get('/health')
@@ -377,7 +393,24 @@ describe('GET /health (compiled ESM integration)', () => {
     expect(Number.isNaN(Date.parse(res.body.timestamp))).toBe(false);
     expect(typeof res.body.environment).toBe('string');
   });
+```
 
+The stable fields match exact values while the changing timestamp and uptime get shape and range checks. Remove the header setting temporarily to verify the test checks server configuration too.
+
+::::exercise{id="build-docuflow-bootstrap-health-test-health-spec-ts-4" type="testing-challenge" title="Prove the missing route response"}
+
+Continue `test/health.spec.ts` at the current insertion point. Inside describe add an asynchronous case that requests /unknown-route, requires 404 JSON and checks statusCode and error. Allow additional error fields.
+
+:::hint
+Use request(app.getHttpServer()) exactly as for the successful probe.
+:::
+
+:::hint
+Use toMatchObject with 404 and the string Not Found.
+:::
+
+:::solution
+```ts part=build-docuflow-bootstrap-health-test-health-spec-ts
   it('returns 404 JSON envelope for unknown routes', async () => {
     const res = await request(app.getHttpServer())
       .get('/unknown-route')
@@ -389,12 +422,92 @@ describe('GET /health (compiled ESM integration)', () => {
       error: 'Not Found',
     });
   });
+```
 
+Run npm test after closing the suite. A plain HTML 404 should fail even though its status matches. Partial matching leaves room for path details that can change across framework versions.
+:::
+::::
+
+::::exercise{id="build-docuflow-bootstrap-health-test-health-spec-ts-5" type="predict-output" title="Compare an unsupported method with an unknown URL"}
+
+Continue `test/health.spec.ts` at the current insertion point. Close the suite with a POST /health test. Predict its status given only a GET registration and no custom method handling. Compare with the raw HTTP lab.
+
+:::hint
+Express route matching includes the method.
+:::
+
+:::hint
+A GET registration does not add a POST handler. Trace the fallback used above.
+:::
+
+:::solution
+```ts part=build-docuflow-bootstrap-health-test-health-spec-ts
   it('rejects unsupported HTTP methods on /health with 404', async () => {
     await request(app.getHttpServer()).post('/health').expect(404);
   });
 });
 ```
+
+Expect 404 in this application. The raw server explicitly emitted 405 with Allow. Run npm test to establish this baseline before adding an error filter. Changing the policy later requires updating the test too.
+:::
+::::
+
+::::complete-implementation{id="build-docuflow-bootstrap-health-test-health-spec-ts" file="test/health.spec.ts" title="health.spec.ts" assembled="true"}
+```ts
+import 'reflect-metadata';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { AppModule } from '../dist/app.module.js';
+
+describe('GET /health (compiled ESM integration)', () => {
+  let app: NestExpressApplication;
+  beforeAll(async () => {
+    app = await NestFactory.create<NestExpressApplication>(AppModule, {
+      logger: false,
+    });
+    app.disable('x-powered-by');
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+  it('returns 200 OK with service health metadata and no x-powered-by header', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/health')
+      .expect(200)
+      .expect('Content-Type', /application\/json/);
+
+    expect(res.headers['x-powered-by']).toBeUndefined();
+    expect(res.body).toMatchObject({
+      status: 'ok',
+      service: 'docuflow',
+      version: '0.1.0',
+    });
+    expect(typeof res.body.uptimeSeconds).toBe('number');
+    expect(res.body.uptimeSeconds).toBeGreaterThanOrEqual(0);
+    expect(Number.isNaN(Date.parse(res.body.timestamp))).toBe(false);
+    expect(typeof res.body.environment).toBe('string');
+  });
+  it('returns 404 JSON envelope for unknown routes', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/unknown-route')
+      .expect(404)
+      .expect('Content-Type', /application\/json/);
+
+    expect(res.body).toMatchObject({
+      statusCode: 404,
+      error: 'Not Found',
+    });
+  });
+  it('rejects unsupported HTTP methods on /health with 404', async () => {
+    await request(app.getHttpServer()).post('/health').expect(404);
+  });
+});
+```
+::::
 
 Notice two subtle details in `test/health.spec.ts`:
 - We call `await app.init()` instead of `await app.listen(3000)`: Supertest binds the underlying `http.Server` to an ephemeral free OS port automatically per request, so tests never collide on port 3000 even when your dev server is running!
