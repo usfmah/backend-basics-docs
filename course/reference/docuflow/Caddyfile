@@ -1,0 +1,56 @@
+# Canonical DocuFlow reverse proxy configuration for Caddy 2.
+# Set DOCUFLOW_DOMAIN (e.g. api.docuflow.example.com) for automatic Let's Encrypt HTTPS,
+# or use `localhost` for local self-signed TLS testing.
+
+{$DOCUFLOW_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Enforce upload body cap (10 MiB document limit + protocol overhead).
+	request_body {
+		max_size 12MB
+	}
+
+	# Defense-in-depth HTTP security headers.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+
+	# Disable response buffering on Server-Sent Events (SSE) streams so status
+	# transitions reach connected clients immediately.
+	@sse {
+		method GET
+		path /api/v1/workspaces/*/documents/*/events
+	}
+	handle @sse {
+		reverse_proxy app:3000 {
+			flush_interval -1
+			header_up X-Request-ID {http.request.uuid}
+			transport http {
+				read_timeout 0
+			}
+		}
+	}
+
+	# Restrict Prometheus metrics endpoint to private internal networks.
+	@metrics path /metrics
+	handle @metrics {
+		@external not remote_ip private_ranges
+		respond @external 403
+		reverse_proxy app:3000
+	}
+
+	# Default API reverse proxy with upstream health check.
+	handle {
+		reverse_proxy app:3000 {
+			header_up X-Request-ID {http.request.uuid}
+			health_uri /health/live
+			health_interval 10s
+			health_timeout 2s
+		}
+	}
+}

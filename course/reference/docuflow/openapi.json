@@ -1,0 +1,666 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DocuFlow API",
+    "version": "1.0.0",
+    "summary": "Multi-tenant document ingestion, indexing, search, and webhook delivery API.",
+    "description": "Canonical HTTP contract for the DocuFlow system built across the Backend Engineering from First Principles curriculum."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3000",
+      "description": "Local development server"
+    }
+  ],
+  "tags": [
+    { "name": "Operations", "description": "Liveness, readiness, and Prometheus metrics" },
+    { "name": "Sessions", "description": "Opaque bearer token authentication" },
+    { "name": "Documents", "description": "Workspace-scoped document lifecycle and object storage" },
+    { "name": "Discovery", "description": "Full-text search, cached counts, and SSE status events" },
+    { "name": "Webhooks", "description": "Workspace webhook endpoint registration" }
+  ],
+  "paths": {
+    "/health/live": {
+      "get": {
+        "tags": ["Operations"],
+        "summary": "Liveness probe",
+        "operationId": "getLiveness",
+        "responses": {
+          "200": {
+            "description": "Process is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status"],
+                  "properties": {
+                    "status": { "type": "string", "const": "ok" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": ["Operations"],
+        "summary": "Readiness probe verifying PostgreSQL connectivity",
+        "operationId": "getReadiness",
+        "responses": {
+          "200": {
+            "description": "Dependencies are ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status", "database"],
+                  "properties": {
+                    "status": { "type": "string", "const": "ready" },
+                    "database": { "type": "string", "const": "up" }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": ["Operations"],
+        "summary": "Prometheus text exposition of RED and queue metrics",
+        "operationId": "getMetrics",
+        "responses": {
+          "200": {
+            "description": "Prometheus metrics payload",
+            "content": {
+              "text/plain": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions": {
+      "post": {
+        "tags": ["Sessions"],
+        "summary": "Authenticate with email and password to issue an opaque bearer token",
+        "operationId": "createSession",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "format": "email" },
+                  "password": { "type": "string", "minLength": 1, "maxLength": 256 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Session issued (Cache-Control: no-store)",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["token", "expiresAt"],
+                  "properties": {
+                    "token": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                    "expiresAt": { "type": "string", "format": "date-time" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      },
+      "delete": {
+        "tags": ["Sessions"],
+        "summary": "Revoke the active bearer session immediately",
+        "operationId": "deleteSession",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "Session revoked" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/documents": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" }
+      ],
+      "get": {
+        "tags": ["Documents"],
+        "summary": "List documents in a workspace",
+        "operationId": "listDocuments",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/DocumentStatus" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 0, "default": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated document list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["total", "items"],
+                  "properties": {
+                    "total": { "type": "integer", "minimum": 0 },
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Document" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Documents"],
+        "summary": "Create a document metadata record in PENDING_UPLOAD status",
+        "operationId": "createDocument",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "mimeType"],
+                "properties": {
+                  "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+                  "mimeType": { "$ref": "#/components/schemas/AllowedMimeType" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Document created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Document" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/documents/{documentId}": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/DocumentId" }
+      ],
+      "get": {
+        "tags": ["Documents"],
+        "summary": "Fetch a single document record",
+        "operationId": "getDocument",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Document metadata",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Document" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["Documents"],
+        "summary": "Rename a document",
+        "operationId": "updateDocument",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string", "minLength": 1, "maxLength": 160 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Document updated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Document" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      },
+      "delete": {
+        "tags": ["Documents"],
+        "summary": "Delete a document",
+        "operationId": "deleteDocument",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "Document deleted" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/documents/{documentId}/content": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/DocumentId" }
+      ],
+      "put": {
+        "tags": ["Documents"],
+        "summary": "Upload PDF or UTF-8 plain text bytes (up to 10 MiB) and enqueue processing",
+        "operationId": "uploadDocumentContent",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/pdf": {
+              "schema": { "type": "string", "contentMediaType": "application/pdf" }
+            },
+            "text/plain": {
+              "schema": { "type": "string", "contentMediaType": "text/plain" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Content stored in S3 and queued for extraction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["accepted", "status", "byteSize", "contentSha256"],
+                  "properties": {
+                    "accepted": { "type": "boolean", "const": true },
+                    "status": { "type": "string", "const": "QUEUED" },
+                    "byteSize": { "type": "integer", "minimum": 1, "maximum": 10485760 },
+                    "contentSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/documents/{documentId}/download": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/DocumentId" }
+      ],
+      "get": {
+        "tags": ["Documents"],
+        "summary": "Generate a short-lived presigned S3 download URL",
+        "operationId": "getDocumentDownloadUrl",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Presigned URL generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["url", "expiresInSeconds"],
+                  "properties": {
+                    "url": { "type": "string", "format": "uri" },
+                    "expiresInSeconds": { "type": "integer", "const": 60 }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/documents/{documentId}/events": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/DocumentId" }
+      ],
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "Stream live document processing status transitions via Server-Sent Events",
+        "operationId": "streamDocumentEvents",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "SSE event stream",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/search": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" }
+      ],
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "Full-text search across indexed documents in the workspace",
+        "operationId": "searchDocuments",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 200 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked search hits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "title", "rank"],
+                    "properties": {
+                      "id": { "type": "string" },
+                      "title": { "type": "string" },
+                      "snippet": { "type": "string" },
+                      "rank": { "type": "number" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/counts": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" }
+      ],
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "Retrieve per-status document counts (Redis cache-aside with fail-open fallback)",
+        "operationId": "getDocumentCounts",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Status counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["source", "counts"],
+                  "properties": {
+                    "source": { "type": "string", "enum": ["cache", "database"] },
+                    "counts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["status", "total"],
+                        "properties": {
+                          "status": { "$ref": "#/components/schemas/DocumentStatus" },
+                          "total": { "type": "integer", "minimum": 0 }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/webhooks": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" }
+      ],
+      "get": {
+        "tags": ["Webhooks"],
+        "summary": "List registered webhook endpoints for a workspace (admin only)",
+        "operationId": "listWebhooks",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Registered endpoints",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/WebhookEndpoint" }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Webhooks"],
+        "summary": "Register an HTTPS webhook endpoint with HMAC-SHA256 signing secret (admin only)",
+        "operationId": "createWebhook",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url", "signingSecret"],
+                "properties": {
+                  "url": { "type": "string", "format": "uri", "pattern": "^https://" },
+                  "signingSecret": { "type": "string", "minLength": 32, "maxLength": 256 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Webhook endpoint created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WebhookEndpoint" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Opaque 64-char hex token"
+      }
+    },
+    "parameters": {
+      "WorkspaceId": {
+        "name": "workspaceId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        }
+      },
+      "DocumentId": {
+        "name": "documentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      }
+    },
+    "schemas": {
+      "DocumentStatus": {
+        "type": "string",
+        "enum": ["PENDING_UPLOAD", "QUEUED", "PROCESSING", "INDEXED", "FAILED"]
+      },
+      "AllowedMimeType": {
+        "type": "string",
+        "enum": ["application/pdf", "text/plain"]
+      },
+      "Document": {
+        "type": "object",
+        "required": ["id", "workspaceId", "title", "mimeType", "status", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "workspaceId": { "type": "string" },
+          "title": { "type": "string" },
+          "mimeType": { "$ref": "#/components/schemas/AllowedMimeType" },
+          "status": { "$ref": "#/components/schemas/DocumentStatus" },
+          "byteSize": { "type": ["integer", "null"] },
+          "contentSha256": { "type": ["string", "null"] },
+          "pageCount": { "type": ["integer", "null"] },
+          "lastError": { "type": ["string", "null"] },
+          "uploadedAt": { "type": ["string", "null"], "format": "date-time" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "WebhookEndpoint": {
+        "type": "object",
+        "required": ["id", "workspaceId", "url", "active", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "workspaceId": { "type": "string" },
+          "url": { "type": "string", "format": "uri" },
+          "active": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["statusCode", "message"],
+        "properties": {
+          "statusCode": { "type": "integer" },
+          "message": { "type": "string" },
+          "requestId": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid input payload or query parameter",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "Unauthorized": {
+        "description": "Missing, expired, or invalid bearer token",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "Forbidden": {
+        "description": "Authenticated user lacks required workspace role",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "NotFound": {
+        "description": "Resource does not exist in the specified workspace",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "Conflict": {
+        "description": "Uniqueness or state-transition conflict",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "PayloadTooLarge": {
+        "description": "Uploaded file exceeds 10 MiB limit or workspace quota",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "UnsupportedMediaType": {
+        "description": "Unsupported Content-Type or magic-byte mismatch",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "TooManyRequests": {
+        "description": "Rate limit exceeded",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "ServiceUnavailable": {
+        "description": "Required upstream dependency is unavailable",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      }
+    }
+  }
+}

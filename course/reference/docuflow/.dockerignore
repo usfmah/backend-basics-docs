@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+backups
+.git
+.gitignore
+.env
+.env.*
+*.log
+.DS_Store
+test
+vitest.config.ts
+compose.yaml
+Caddyfile
