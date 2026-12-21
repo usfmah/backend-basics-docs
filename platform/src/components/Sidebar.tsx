@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
-import { courseIndex, getLessonMarkdown } from '../data/courseLoader';
+import { courseIndex, getSearchableLessonText } from '../data/courseLoader';
 import type { CourseLesson } from '../types/course';
 
 interface SidebarProps {
@@ -59,7 +59,7 @@ export function Sidebar({
           l.title.toLowerCase().includes(normalizedQuery) ||
           l.mainSubject.toLowerCase().includes(normalizedQuery) ||
           (l.milestone ?? '').toLowerCase().includes(normalizedQuery) ||
-          (getLessonMarkdown(l) ?? '').toLowerCase().includes(normalizedQuery) ||
+          getSearchableLessonText(l).includes(normalizedQuery) ||
           String(l.courseLessonNumber).padStart(2, '0').includes(normalizedQuery)
         );
       });

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkDirective from 'remark-directive';
 import rehypeHighlight from 'rehype-highlight';
 import {
   AlertTriangle,
@@ -12,7 +13,14 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { slugifyHeading } from '../data/courseLoader';
+import { remarkLearningBlocks } from '../data/remarkLearningBlocks';
 import { MermaidDiagram } from './MermaidDiagram';
+import {
+  CompleteImplementationBlock,
+  ExerciseBlock,
+  HintItem,
+  SolutionItem,
+} from './ExerciseBlock';
 
 interface MarkdownRendererProps {
   markdown: string;
@@ -34,12 +42,12 @@ const CALLOUT_META: Record<
   { label: string; className: string; Icon: React.ComponentType<{ size?: number }> }
 > = {
   INSTRUCTOR: {
-    label: 'Instructor Source Material',
+    label: 'Instructor Note',
     className: 'callout-instructor',
     Icon: BookMarked,
   },
   EXTENSION: {
-    label: 'Course Extension · Deep Dive',
+    label: 'Deep Dive',
     className: 'callout-extension',
     Icon: Sparkles,
   },
@@ -102,7 +110,7 @@ function CodeBlock({
           aria-label="Copy code"
         >
           {copied ? <Check size={13} /> : <Copy size={13} />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          <span>{copied ? 'Copied' : 'Copy Code'}</span>
         </button>
       </div>
       <pre className="code-pre">
@@ -111,6 +119,8 @@ function CodeBlock({
     </div>
   );
 }
+
+type CustomDirectiveComponents = Record<string, React.ComponentType<Record<string, unknown>>>;
 
 export function MarkdownRenderer({
   markdown,
@@ -140,12 +150,37 @@ export function MarkdownRenderer({
 
   let checkboxIndex = 0;
 
+  const directiveComponents: CustomDirectiveComponents = {
+    'learning-exercise': (props) => (
+      <ExerciseBlock
+        key={String(props['data-exercise-id'])}
+        exerciseId={String(props['data-exercise-id'] ?? '')}
+        exerciseType={String(props['data-exercise-type'] ?? 'your-turn')}
+        title={String(props['data-exercise-title'] ?? 'Practice Exercise')}
+      >
+        {props.children as React.ReactNode}
+      </ExerciseBlock>
+    ),
+    'learning-hint': HintItem,
+    'learning-solution': SolutionItem,
+    'learning-complete-impl': (props) => (
+      <CompleteImplementationBlock
+        implId={String(props['data-impl-id'] ?? '')}
+        filePath={String(props['data-impl-file'] ?? '')}
+        title={String(props['data-impl-title'] ?? 'Complete Implementation')}
+      >
+        {props.children as React.ReactNode}
+      </CompleteImplementationBlock>
+    ),
+  };
+
   return (
     <div className="prose-content">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkDirective, remarkLearningBlocks]}
         rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}
         components={{
+          ...directiveComponents,
           h2({ children }) {
             const text = extractPlainText(children);
             const id = slugifyHeading(text);
@@ -199,7 +234,6 @@ export function MarkdownRenderer({
               const meta = CALLOUT_META[kind] ?? CALLOUT_META.NOTE;
               const Icon = meta.Icon;
 
-              // Strip the [!TYPE] marker from the first paragraph child
               const cleaned = React.Children.map(children, (child, idx) => {
                 if (idx === 0 && React.isValidElement<{ children?: React.ReactNode }>(child)) {
                   const inner = React.Children.toArray(child.props.children);

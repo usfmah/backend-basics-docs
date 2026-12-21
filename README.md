@@ -47,4 +47,4 @@ npm run smoke -- https://usfmah.github.io/backend-basics-docs/
 - `course/curriculum/lessons/` — Self-contained Markdown textbook chapters and step-by-step practical guides.
 - `course/reference/` — Standalone validated Node.js 24 teaching labs (`labs/`) and canonical DocuFlow SQL migrations, Docker/Caddy configs, backup scripts, and OpenAPI contract (`docuflow/`).
 - `platform/` — Static React + Vite documentation reader with client-side full-text search, Mermaid diagrams, syntax highlighting, theme toggle, and `localStorage` progress tracking.
-- `docs/` — [Curriculum Blueprint](docs/curriculum-blueprint.md) and [Progress Matrix](docs/progress-matrix.md).
+- `docs/` — [Curriculum Blueprint](docs/curriculum-blueprint.md), [Authoring Guide](docs/authoring-guide.md), [Code-Dump Audit](docs/code-dump-audit.md), and [Progress Matrix](docs/progress-matrix.md).
