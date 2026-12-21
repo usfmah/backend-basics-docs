@@ -1,0 +1,3007 @@
+{
+  "schemaVersion": "1.0.0",
+  "course": {
+    "title": "Backend Engineering from First Principles",
+    "subtitle": "Build DocuFlow — A Multi-Tenant Document Intelligence & Automated Intake Platform",
+    "description": "A deep, first-principles backend engineering curriculum built directly on Sriniously's 31-video series. Every original lecture is paired into two focused lessons: a rigorous Concepts lesson faithful to the instructor's sequence, followed immediately by a hands-on Practical Application lesson where you build DocuFlow progressively in NestJS + TypeScript.",
+    "instructor": "Sriniously",
+    "sourcePlaylistUrl": "https://youtube.com/playlist?list=PLui3EUkuMTPgZcV0QhQrOcwMPcBCcd_Q1",
+    "projectName": "DocuFlow",
+    "projectStack": [
+      "NestJS",
+      "TypeScript",
+      "PostgreSQL",
+      "TypeORM",
+      "Redis",
+      "BullMQ",
+      "Elasticsearch",
+      "S3 / MinIO",
+      "SSE",
+      "OpenAPI",
+      "Docker"
+    ],
+    "totalOriginalVideos": 31,
+    "totalLessons": 62,
+    "publishedLessons": 62,
+    "totalVideoDurationFormatted": "34:50:53",
+    "estimatedTotalHours": 67
+  },
+  "arcs": [
+    {
+      "id": "arc-1-foundations",
+      "order": 1,
+      "title": "Arc 1: Mindset, Topology & First-Principles Foundations",
+      "shortTitle": "Mindset, Topology & First-Principles Foundations",
+      "summary": "Establishes the full-scope backend engineering roadmap, 3-phase learning methodology, physical browser-to-server request topology, and why backend systems exist separately from clients.",
+      "originalLessonRange": [
+        1,
+        4
+      ],
+      "courseLessonRange": [
+        1,
+        8
+      ]
+    },
+    {
+      "id": "arc-2-request-lifecycle",
+      "order": 2,
+      "title": "Arc 2: HTTP & The Complete Request-Response Lifecycle",
+      "shortTitle": "HTTP & The Complete Request-Response Lifecycle",
+      "summary": "Traces an HTTP request end-to-end from network protocol semantics through routing, serialization, authentication/authorization, validation/transformation, and internal layered server architecture.",
+      "originalLessonRange": [
+        5,
+        10
+      ],
+      "courseLessonRange": [
+        9,
+        20
+      ]
+    },
+    {
+      "id": "arc-3-api-data-infrastructure",
+      "order": 3,
+      "title": "Arc 3: Core Application Infrastructure — REST, Databases, Caching, Queues & Search",
+      "shortTitle": "Core Application Infrastructure — REST, Databases, Caching, Queues & Search",
+      "summary": "Moves from contract-first REST API design to relational data modeling in PostgreSQL, multi-layer caching, asynchronous task queues, and dedicated full-text search with Elasticsearch.",
+      "originalLessonRange": [
+        11,
+        15
+      ],
+      "courseLessonRange": [
+        21,
+        30
+      ]
+    },
+    {
+      "id": "arc-4-production-readiness",
+      "order": 4,
+      "title": "Arc 4: Production Reliability, Operability & Security",
+      "shortTitle": "Production Reliability, Operability & Security",
+      "summary": "Hardens backend systems for real-world production: fault tolerance and error handling, twelve-factor-style configuration, structured logging/metrics/tracing, graceful shutdown, and end-to-end backend security.",
+      "originalLessonRange": [
+        16,
+        20
+      ],
+      "courseLessonRange": [
+        31,
+        40
+      ]
+    },
+    {
+      "id": "arc-5-scale-concurrency-storage-realtime",
+      "order": 5,
+      "title": "Arc 5: Scale, Concurrency, Object Storage & Real-Time Systems",
+      "shortTitle": "Scale, Concurrency, Object Storage & Real-Time Systems",
+      "summary": "Tackles high-scale engineering: measurement-first performance tuning, horizontal scaling and distributed data patterns, I/O vs CPU concurrency models, S3-class object storage internals and upload/streaming pipelines, and real-time bidirectional/push architectures.",
+      "originalLessonRange": [
+        21,
+        26
+      ],
+      "courseLessonRange": [
+        41,
+        52
+      ]
+    },
+    {
+      "id": "arc-6-engineering-excellence-devops",
+      "order": 6,
+      "title": "Arc 6: Engineering Discipline, Contracts, Integrations & DevOps",
+      "shortTitle": "Engineering Discipline, Contracts, Integrations & DevOps",
+      "summary": "Completes the production lifecycle with backend testing strategy, Twelve-Factor architecture synthesis, OpenAPI contract-first workflows, reliable outbound webhooks, and DevOps/containers/Kubernetes/SRE operations.",
+      "originalLessonRange": [
+        27,
+        31
+      ],
+      "courseLessonRange": [
+        53,
+        62
+      ]
+    }
+  ],
+  "lessons": [
+    {
+      "id": "01-concepts",
+      "courseLessonNumber": 1,
+      "originalLessonNumber": 1,
+      "type": "concepts",
+      "title": "Roadmap for backend from first principles",
+      "originalVideoTitle": "1. Roadmap for backend from first principles",
+      "videoId": "0Rwb4Xmlcwc",
+      "videoUrl": "https://www.youtube.com/watch?v=0Rwb4Xmlcwc",
+      "videoDurationFormatted": "00:31:24",
+      "videoDurationSeconds": 1884,
+      "estimatedMinutes": 41,
+      "arcId": "arc-1-foundations",
+      "domain": "Curriculum Overview & Mindset",
+      "mainSubject": "Comprehensive curriculum roadmap of backend engineering from first principles",
+      "status": "published",
+      "contentFile": "lessons/01-concepts.md",
+      "pairedLessonId": "02-practical",
+      "learningObjectives": [
+        "Articulate why backend engineering extends beyond CRUD APIs to building reliable, scalable, fault-tolerant, maintainable, and efficient systems.",
+        "Explain the limitations of learning backend development exclusively through a single language or framework lens and how first-principles knowledge transfers across ecosystems.",
+        "Map the end-to-end scope of a production backend curriculum from network/HTTP fundamentals and request processing through persistence, async jobs, observability, security, scaling, testing, standards, and DevOps.",
+        "Identify how core architectural layers (presentation layer, business logic layer, data access layer) and cross-cutting concerns (middleware, request context, error handling, config management) connect together."
+      ],
+      "primaryConcepts": [
+        "First-Principles Backend Engineering Mindset",
+        "Client-Server Request Flow & HTTP Protocol Scope",
+        "Request Processing Pipeline (Routing, Serialization, Auth, Validation, Middleware, Request Context)",
+        "Layered Architecture & API Design (MVC, CRUD, REST, BLL, Databases)",
+        "Performance, Async Processing & Search (Caching, Task Queues, Elasticsearch)",
+        "Production Operations & Reliability (Error Handling, Config, Observability, Graceful Shutdown)",
+        "Security, Scaling, Concurrency, Storage & Real-Time Systems",
+        "Quality, Standards, Integrations & DevOps"
+      ],
+      "engineeringProblems": [
+        "Fragmented learning and lack of big-picture understanding in backend development",
+        "Framework lock-in and ecosystem blind spots",
+        "Information leakage and timing attacks in authentication errors",
+        "Blocking client requests on heavy or multi-step operations",
+        "Memory leaks from uncleaned request context or open resources",
+        "Alert fatigue in production monitoring"
+      ],
+      "dependsOnOriginalLessons": []
+    },
+    {
+      "id": "02-practical",
+      "courseLessonNumber": 2,
+      "originalLessonNumber": 1,
+      "type": "practical",
+      "title": "Meet DocuFlow & How Real Teams Plan Features",
+      "originalVideoTitle": "1. Roadmap for backend from first principles",
+      "videoId": "0Rwb4Xmlcwc",
+      "videoUrl": "https://www.youtube.com/watch?v=0Rwb4Xmlcwc",
+      "videoDurationFormatted": "00:31:24",
+      "videoDurationSeconds": 1884,
+      "estimatedMinutes": 35,
+      "arcId": "arc-1-foundations",
+      "domain": "Curriculum Overview & Mindset",
+      "mainSubject": "Applying Roadmap for backend from first principles to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/02-practical.md",
+      "pairedLessonId": "01-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 01 (Roadmap for backend from first principles) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "First-Principles Backend Engineering Mindset",
+        "Client-Server Request Flow & HTTP Protocol Scope",
+        "Request Processing Pipeline (Routing, Serialization, Auth, Validation, Middleware, Request Context)",
+        "Layered Architecture & API Design (MVC, CRUD, REST, BLL, Databases)",
+        "Performance, Async Processing & Search (Caching, Task Queues, Elasticsearch)",
+        "Production Operations & Reliability (Error Handling, Config, Observability, Graceful Shutdown)",
+        "Security, Scaling, Concurrency, Storage & Real-Time Systems",
+        "Quality, Standards, Integrations & DevOps"
+      ],
+      "engineeringProblems": [
+        "Fragmented learning and lack of big-picture understanding in backend development",
+        "Framework lock-in and ecosystem blind spots",
+        "Information leakage and timing attacks in authentication errors",
+        "Blocking client requests on heavy or multi-step operations",
+        "Memory leaks from uncleaned request context or open resources",
+        "Alert fatigue in production monitoring"
+      ],
+      "dependsOnOriginalLessons": []
+    },
+    {
+      "id": "03-concepts",
+      "courseLessonNumber": 3,
+      "originalLessonNumber": 2,
+      "type": "concepts",
+      "title": "Walk the path of a true backend engineer",
+      "originalVideoTitle": "2. Walk the path of a true backend engineer",
+      "videoId": "3qFjZbFRSAU",
+      "videoUrl": "https://www.youtube.com/watch?v=3qFjZbFRSAU",
+      "videoDurationFormatted": "00:03:53",
+      "videoDurationSeconds": 233,
+      "estimatedMinutes": 15,
+      "arcId": "arc-1-foundations",
+      "domain": "Curriculum Overview & Mindset",
+      "mainSubject": "Three-phase learning methodology for becoming a language-agnostic backend engineer",
+      "status": "published",
+      "contentFile": "lessons/03-concepts.md",
+      "pairedLessonId": "04-practical",
+      "learningObjectives": [
+        "Distinguish the three sequential learning phases of the course series: Story & Philosophy, Language-Specific Implementation, and Production-Level Projects.",
+        "Explain why understanding language-agnostic philosophies and inner workings comes before diving into framework- or runtime-specific code.",
+        "Set appropriate expectations for this playlist as the conceptual foundation that precedes hands-on implementation playlists and end-to-end production projects."
+      ],
+      "primaryConcepts": [
+        "Phase 1: Story and Philosophy (Language-Agnostic Foundations)",
+        "Phase 2: Language-Specific Implementation Deep Dives",
+        "Phase 3: End-to-End Production-Level Projects"
+      ],
+      "engineeringProblems": [
+        "Jumping straight into framework code without understanding abstracted mechanics"
+      ],
+      "dependsOnOriginalLessons": [
+        1
+      ]
+    },
+    {
+      "id": "04-practical",
+      "courseLessonNumber": 4,
+      "originalLessonNumber": 2,
+      "type": "practical",
+      "title": "Installing Your Tools & Starting a Clean NestJS Project",
+      "originalVideoTitle": "2. Walk the path of a true backend engineer",
+      "videoId": "3qFjZbFRSAU",
+      "videoUrl": "https://www.youtube.com/watch?v=3qFjZbFRSAU",
+      "videoDurationFormatted": "00:03:53",
+      "videoDurationSeconds": 233,
+      "estimatedMinutes": 35,
+      "arcId": "arc-1-foundations",
+      "domain": "Curriculum Overview & Mindset",
+      "mainSubject": "Applying Walk the path of a true backend engineer to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/04-practical.md",
+      "pairedLessonId": "03-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 02 (Walk the path of a true backend engineer) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Phase 1: Story and Philosophy (Language-Agnostic Foundations)",
+        "Phase 2: Language-Specific Implementation Deep Dives",
+        "Phase 3: End-to-End Production-Level Projects"
+      ],
+      "engineeringProblems": [
+        "Jumping straight into framework code without understanding abstracted mechanics"
+      ],
+      "dependsOnOriginalLessons": [
+        1
+      ]
+    },
+    {
+      "id": "05-concepts",
+      "courseLessonNumber": 5,
+      "originalLessonNumber": 3,
+      "type": "concepts",
+      "title": "What is a Backend, how do they work and why do we need them?",
+      "originalVideoTitle": "3. What is a Backend, how do they work and why do we need them?",
+      "videoId": "6Ss4dJD9Kzg",
+      "videoUrl": "https://www.youtube.com/watch?v=6Ss4dJD9Kzg",
+      "videoDurationFormatted": "00:19:01",
+      "videoDurationSeconds": 1141,
+      "estimatedMinutes": 29,
+      "arcId": "arc-1-foundations",
+      "domain": "Backend Foundations",
+      "mainSubject": "Physical anatomy of backend and frontend request flows and why backend logic cannot live in the frontend",
+      "status": "published",
+      "contentFile": "lessons/05-concepts.md",
+      "pairedLessonId": "06-practical",
+      "learningObjectives": [
+        "Define what a backend server is in terms of network ports, protocols, and serving/accepting data.",
+        "Trace the complete physical network path of an HTTP request from a browser through DNS, cloud firewall (AWS Security Group), reverse proxy (Nginx), and process manager (PM2) to an application server.",
+        "Explain the centralized data-management role of a backend using a real-world social media interaction example.",
+        "Compare how frontend code is delivered and executed inside a browser runtime versus how backend code executes on a remote server.",
+        "Articulate four fundamental reasons backend logic cannot be implemented in the frontend: browser sandboxing/security, CORS restrictions on external APIs, native database drivers and connection pooling, and client computing power limitations."
+      ],
+      "primaryConcepts": [
+        "Definition of a Backend Server",
+        "End-to-End Backend Request Hop Flow",
+        "Why Backends Exist: Centralized Data & State Coordination",
+        "How Frontends Work vs Backends (Execution Location)",
+        "Why Backend Logic Cannot Live in the Frontend"
+      ],
+      "engineeringProblems": [
+        "Firewall blocking legitimate web traffic",
+        "Untrusted remote code accessing a user's machine",
+        "Database connection exhaustion under high request volume",
+        "Unreliable client hardware for heavy business logic"
+      ],
+      "dependsOnOriginalLessons": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "06-practical",
+      "courseLessonNumber": 6,
+      "originalLessonNumber": 3,
+      "type": "practical",
+      "title": "Booting Your First Server & Talking to It with curl",
+      "originalVideoTitle": "3. What is a Backend, how do they work and why do we need them?",
+      "videoId": "6Ss4dJD9Kzg",
+      "videoUrl": "https://www.youtube.com/watch?v=6Ss4dJD9Kzg",
+      "videoDurationFormatted": "00:19:01",
+      "videoDurationSeconds": 1141,
+      "estimatedMinutes": 35,
+      "arcId": "arc-1-foundations",
+      "domain": "Backend Foundations",
+      "mainSubject": "Applying What is a Backend, how do they work and why do we need them? to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/06-practical.md",
+      "pairedLessonId": "05-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 03 (What is a Backend, how do they work and why do we need them?) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Definition of a Backend Server",
+        "End-to-End Backend Request Hop Flow",
+        "Why Backends Exist: Centralized Data & State Coordination",
+        "How Frontends Work vs Backends (Execution Location)",
+        "Why Backend Logic Cannot Live in the Frontend"
+      ],
+      "engineeringProblems": [
+        "Firewall blocking legitimate web traffic",
+        "Untrusted remote code accessing a user's machine",
+        "Database connection exhaustion under high request volume",
+        "Unreliable client hardware for heavy business logic"
+      ],
+      "dependsOnOriginalLessons": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "07-concepts",
+      "courseLessonNumber": 7,
+      "originalLessonNumber": 4,
+      "type": "concepts",
+      "title": "Benefits of learning backend engineering from first principles",
+      "originalVideoTitle": "4. Benefits of learning backend engineering from first principles",
+      "videoId": "6fqZs5Z3k9A",
+      "videoUrl": "https://www.youtube.com/watch?v=6fqZs5Z3k9A",
+      "videoDurationFormatted": "00:10:10",
+      "videoDurationSeconds": 610,
+      "estimatedMinutes": 20,
+      "arcId": "arc-1-foundations",
+      "domain": "Curriculum Overview & Mindset",
+      "mainSubject": "Six practical engineering and career benefits of mastering backend first principles",
+      "status": "published",
+      "contentFile": "lessons/07-concepts.md",
+      "pairedLessonId": "08-practical",
+      "learningObjectives": [
+        "Identify six concrete benefits of learning backend engineering from first principles: seeing the big picture, faster onboarding, faster greenfield project delivery, overcoming syntax fatigue, choosing the right tool for the job, and increased employability.",
+        "Apply a component-by-component decomposition strategy to build a production-quality backend in an unfamiliar language without relying on end-to-end tutorials.",
+        "Evaluate storage, caching, and streaming tools (such as PostgreSQL, MongoDB, Redis, Kafka) based on core engineering problem requirements rather than personal stack labels.",
+        "Define 'first principles' in backend engineering as the universal foundational building blocks around which every backend codebase revolves."
+      ],
+      "primaryConcepts": [
+        "Seeing the Big Picture & Mental Decomposition",
+        "Faster Onboarding Across Languages and Frameworks",
+        "Faster Greenfield Project Delivery (10x Faster MVPs)",
+        "Overcoming Syntax Fatigue via Component-by-Component Translation",
+        "Choosing the Right Tool for the Right Job",
+        "Versatility and Increased Employability"
+      ],
+      "engineeringProblems": [
+        "Getting lost in unfamiliar or complex backend codebases",
+        "Syntax fatigue and tutorial scarcity when adopting newer languages",
+        "Suboptimal technology selection driven by stack identity labels"
+      ],
+      "dependsOnOriginalLessons": [
+        1,
+        3
+      ]
+    },
+    {
+      "id": "08-practical",
+      "courseLessonNumber": 8,
+      "originalLessonNumber": 4,
+      "type": "practical",
+      "title": "Organizing Folders with NestJS Modules & Planning Tools",
+      "originalVideoTitle": "4. Benefits of learning backend engineering from first principles",
+      "videoId": "6fqZs5Z3k9A",
+      "videoUrl": "https://www.youtube.com/watch?v=6fqZs5Z3k9A",
+      "videoDurationFormatted": "00:10:10",
+      "videoDurationSeconds": 610,
+      "estimatedMinutes": 35,
+      "arcId": "arc-1-foundations",
+      "domain": "Curriculum Overview & Mindset",
+      "mainSubject": "Applying Benefits of learning backend engineering from first principles to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/08-practical.md",
+      "pairedLessonId": "07-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 04 (Benefits of learning backend engineering from first principles) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Seeing the Big Picture & Mental Decomposition",
+        "Faster Onboarding Across Languages and Frameworks",
+        "Faster Greenfield Project Delivery (10x Faster MVPs)",
+        "Overcoming Syntax Fatigue via Component-by-Component Translation",
+        "Choosing the Right Tool for the Right Job",
+        "Versatility and Increased Employability"
+      ],
+      "engineeringProblems": [
+        "Getting lost in unfamiliar or complex backend codebases",
+        "Syntax fatigue and tutorial scarcity when adopting newer languages",
+        "Suboptimal technology selection driven by stack identity labels"
+      ],
+      "dependsOnOriginalLessons": [
+        1,
+        3
+      ]
+    },
+    {
+      "id": "09-concepts",
+      "courseLessonNumber": 9,
+      "originalLessonNumber": 5,
+      "type": "concepts",
+      "title": "Understanding HTTP for backend engineers, where it all starts",
+      "originalVideoTitle": "5. Understanding HTTP for backend engineers, where it all starts",
+      "videoId": "a3C1DMswClQ",
+      "videoUrl": "https://www.youtube.com/watch?v=a3C1DMswClQ",
+      "videoDurationFormatted": "01:18:13",
+      "videoDurationSeconds": 4693,
+      "estimatedMinutes": 88,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Networking & HTTP",
+      "mainSubject": "Deep dive into the HTTP protocol: architecture, messages, headers, methods, CORS, status codes, caching, content negotiation, compression, keep-alive, large transfers, and TLS/HTTPS",
+      "status": "published",
+      "contentFile": "lessons/09-concepts.md",
+      "pairedLessonId": "10-practical",
+      "learningObjectives": [
+        "Explain the two foundational principles of HTTP—statelessness and the client-server model—and how HTTP operates at Layer 7 over reliable transport protocols (TCP, and QUIC/UDP in HTTP/3).",
+        "Compare the evolution of HTTP across 1.0, 1.1, 2.0, and 3.0 in terms of connection reuse, multiplexing, binary framing, header compression, and head-of-line blocking.",
+        "Dissect raw HTTP request and response messages and categorize HTTP headers into request, general, representation, and security headers.",
+        "Apply HTTP method semantics (GET, POST, PUT, PATCH, DELETE, OPTIONS) and distinguish idempotent from non-idempotent methods.",
+        "Trace and debug both simple and preflighted CORS workflows, including the exact conditions that trigger an OPTIONS preflight request and the response headers required.",
+        "Select appropriate HTTP status codes across 1xx, 2xx, 3xx, 4xx, and 5xx families to communicate standardized outcomes to clients.",
+        "Explain HTTP caching (Cache-Control, ETag, Last-Modified, If-None-Match, If-Modified-Since, 304), content negotiation (Accept, Accept-Language, Accept-Encoding), HTTP compression (gzip), persistent keep-alive connections, multipart file uploads, chunked/event-stream responses, and SSL/TLS/HTTPS."
+      ],
+      "primaryConcepts": [
+        "HTTP Core Principles: Statelessness & Client-Server Model",
+        "Evolution of HTTP (1.0, 1.1, 2.0, 3.0)",
+        "Anatomy of Raw HTTP Request & Response Messages",
+        "HTTP Headers: Purpose, Categories, Extensibility & Remote Control",
+        "HTTP Methods & Idempotency",
+        "Same-Origin Policy, CORS & OPTIONS Preflight Workflow",
+        "HTTP Response Status Codes (1xx–5xx)",
+        "HTTP Caching & Conditional Requests",
+        "Content Negotiation & HTTP Compression",
+        "Persistent Connections (Keep-Alive), Large Transfers & SSL/TLS/HTTPS"
+      ],
+      "engineeringProblems": [
+        "Per-request TCP connection overhead in HTTP/1.0",
+        "Cross-origin browser requests blocked by Same-Origin Policy",
+        "Ambiguous API outcomes without standardized status codes",
+        "Stale data from mismanaged ETags in HTTP caching",
+        "Excessive bandwidth consumption from uncompressed large payloads",
+        "Transferring large binary files or large responses over HTTP",
+        "Eavesdropping and tampering of sensitive data in transit"
+      ],
+      "dependsOnOriginalLessons": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "id": "10-practical",
+      "courseLessonNumber": 10,
+      "originalLessonNumber": 5,
+      "type": "practical",
+      "title": "Building Your First Real DocuFlow HTTP Endpoints",
+      "originalVideoTitle": "5. Understanding HTTP for backend engineers, where it all starts",
+      "videoId": "a3C1DMswClQ",
+      "videoUrl": "https://www.youtube.com/watch?v=a3C1DMswClQ",
+      "videoDurationFormatted": "01:18:13",
+      "videoDurationSeconds": 4693,
+      "estimatedMinutes": 55,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Networking & HTTP",
+      "mainSubject": "Applying Understanding HTTP for backend engineers, where it all starts to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/10-practical.md",
+      "pairedLessonId": "09-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 05 (Understanding HTTP for backend engineers, where it all starts) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "HTTP Core Principles: Statelessness & Client-Server Model",
+        "Evolution of HTTP (1.0, 1.1, 2.0, 3.0)",
+        "Anatomy of Raw HTTP Request & Response Messages",
+        "HTTP Headers: Purpose, Categories, Extensibility & Remote Control",
+        "HTTP Methods & Idempotency",
+        "Same-Origin Policy, CORS & OPTIONS Preflight Workflow",
+        "HTTP Response Status Codes (1xx–5xx)",
+        "HTTP Caching & Conditional Requests",
+        "Content Negotiation & HTTP Compression",
+        "Persistent Connections (Keep-Alive), Large Transfers & SSL/TLS/HTTPS"
+      ],
+      "engineeringProblems": [
+        "Per-request TCP connection overhead in HTTP/1.0",
+        "Cross-origin browser requests blocked by Same-Origin Policy",
+        "Ambiguous API outcomes without standardized status codes",
+        "Stale data from mismanaged ETags in HTTP caching",
+        "Excessive bandwidth consumption from uncompressed large payloads",
+        "Transferring large binary files or large responses over HTTP",
+        "Eavesdropping and tampering of sensitive data in transit"
+      ],
+      "dependsOnOriginalLessons": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "id": "11-concepts",
+      "courseLessonNumber": 11,
+      "originalLessonNumber": 6,
+      "type": "concepts",
+      "title": "What is Routing in Backend? How Requests Find Their Way Home",
+      "originalVideoTitle": "6. What is Routing in Backend? How Requests Find Their Way Home",
+      "videoId": "SubuU1iOC2s",
+      "videoUrl": "https://www.youtube.com/watch?v=SubuU1iOC2s",
+      "videoDurationFormatted": "00:24:03",
+      "videoDurationSeconds": 1443,
+      "estimatedMinutes": 34,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Request Processing",
+      "mainSubject": "Backend HTTP Request Routing",
+      "status": "published",
+      "contentFile": "lessons/11-concepts.md",
+      "pairedLessonId": "12-practical",
+      "learningObjectives": [
+        "Explain how HTTP methods (the 'what'/intent) and URL route paths (the 'where'/target resource) combine to map incoming requests to server-side handlers.",
+        "Distinguish between static routes and dynamic routes using path/route parameters.",
+        "Use query parameters appropriately with GET requests to pass request metadata such as search terms, pagination, filtering, and sorting.",
+        "Design nested routes to express hierarchical semantic relationships between resources.",
+        "Apply route versioning and deprecation workflows to evolve API response structures without breaking existing clients.",
+        "Implement catch-all wildcard routes to return user-friendly not-found responses for unmatched endpoints."
+      ],
+      "primaryConcepts": [
+        "Backend Routing Fundamentals",
+        "Method + Path Composite Route Key",
+        "Static Routes",
+        "Dynamic Routes and Path Parameters",
+        "Query Parameters",
+        "Nested Routing",
+        "Route Versioning and Deprecation",
+        "Catch-All (Wildcard) Route"
+      ],
+      "engineeringProblems": [
+        "Differentiating multiple operations on the same resource path",
+        "Passing client-supplied parameters in GET requests without a body",
+        "Introducing breaking response format changes without breaking existing clients",
+        "Handling requests to non-existent or unsupported routes"
+      ],
+      "dependsOnOriginalLessons": [
+        5
+      ]
+    },
+    {
+      "id": "12-practical",
+      "courseLessonNumber": 12,
+      "originalLessonNumber": 6,
+      "type": "practical",
+      "title": "Multi-Tenant Workspace URLs & Query Pagination",
+      "originalVideoTitle": "6. What is Routing in Backend? How Requests Find Their Way Home",
+      "videoId": "SubuU1iOC2s",
+      "videoUrl": "https://www.youtube.com/watch?v=SubuU1iOC2s",
+      "videoDurationFormatted": "00:24:03",
+      "videoDurationSeconds": 1443,
+      "estimatedMinutes": 55,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Request Processing",
+      "mainSubject": "Applying What is Routing in Backend? How Requests Find Their Way Home to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/12-practical.md",
+      "pairedLessonId": "11-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 06 (What is Routing in Backend? How Requests Find Their Way Home) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Backend Routing Fundamentals",
+        "Method + Path Composite Route Key",
+        "Static Routes",
+        "Dynamic Routes and Path Parameters",
+        "Query Parameters",
+        "Nested Routing",
+        "Route Versioning and Deprecation",
+        "Catch-All (Wildcard) Route"
+      ],
+      "engineeringProblems": [
+        "Differentiating multiple operations on the same resource path",
+        "Passing client-supplied parameters in GET requests without a body",
+        "Introducing breaking response format changes without breaking existing clients",
+        "Handling requests to non-existent or unsupported routes"
+      ],
+      "dependsOnOriginalLessons": [
+        5
+      ]
+    },
+    {
+      "id": "13-concepts",
+      "courseLessonNumber": 13,
+      "originalLessonNumber": 7,
+      "type": "concepts",
+      "title": "Serialization and Deserialization for backend engineers",
+      "originalVideoTitle": "7. Serialization and Deserialization for backend engineers",
+      "videoId": "vzg90tY3uM0",
+      "videoUrl": "https://www.youtube.com/watch?v=vzg90tY3uM0",
+      "videoDurationFormatted": "00:21:48",
+      "videoDurationSeconds": 1308,
+      "estimatedMinutes": 32,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Data Serialization",
+      "mainSubject": "Data Serialization, Deserialization, and JSON",
+      "status": "published",
+      "contentFile": "lessons/13-concepts.md",
+      "pairedLessonId": "14-practical",
+      "learningObjectives": [
+        "Explain why serialization and deserialization are required for heterogeneous clients and servers written in different languages to exchange structured data over a network.",
+        "Describe the backend engineer's application-layer mental model relative to the OSI model during network data transmission.",
+        "Classify serialization standards into text-based formats (JSON, YAML, XML) and binary formats (Protobuf, Avro).",
+        "Construct and read valid JSON documents, including syntax rules, double-quoted string keys, supported data types, arrays, and nested objects.",
+        "Trace the full serialization and deserialization round-trip of JSON request and response bodies in a live HTTP API call."
+      ],
+      "primaryConcepts": [
+        "Serialization and Deserialization",
+        "Language-Agnostic Interoperability",
+        "Text-Based vs. Binary Serialization Standards",
+        "JSON Structure and Syntax Rules",
+        "Application-Layer Mental Model vs. OSI Model"
+      ],
+      "engineeringProblems": [
+        "Cross-language data exchange between incompatible runtime environments",
+        "Abstracting low-level network framing from application logic"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6
+      ]
+    },
+    {
+      "id": "14-practical",
+      "courseLessonNumber": 14,
+      "originalLessonNumber": 7,
+      "type": "practical",
+      "title": "Explicit JSON Serialization & Wire Contracts for Documents",
+      "originalVideoTitle": "7. Serialization and Deserialization for backend engineers",
+      "videoId": "vzg90tY3uM0",
+      "videoUrl": "https://www.youtube.com/watch?v=vzg90tY3uM0",
+      "videoDurationFormatted": "00:21:48",
+      "videoDurationSeconds": 1308,
+      "estimatedMinutes": 55,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Data Serialization",
+      "mainSubject": "Applying Serialization and Deserialization for backend engineers to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/14-practical.md",
+      "pairedLessonId": "13-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 07 (Serialization and Deserialization for backend engineers) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Serialization and Deserialization",
+        "Language-Agnostic Interoperability",
+        "Text-Based vs. Binary Serialization Standards",
+        "JSON Structure and Syntax Rules",
+        "Application-Layer Mental Model vs. OSI Model"
+      ],
+      "engineeringProblems": [
+        "Cross-language data exchange between incompatible runtime environments",
+        "Abstracting low-level network framing from application logic"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6
+      ]
+    },
+    {
+      "id": "15-concepts",
+      "courseLessonNumber": 15,
+      "originalLessonNumber": 8,
+      "type": "concepts",
+      "title": "Authentication and authorization for backend engineers",
+      "originalVideoTitle": "8. Authentication and authorization for backend engineers",
+      "videoId": "A95rliroC8Q",
+      "videoUrl": "https://www.youtube.com/watch?v=A95rliroC8Q",
+      "videoDurationFormatted": "01:35:56",
+      "videoDurationSeconds": 5756,
+      "estimatedMinutes": 106,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Security & Auth",
+      "mainSubject": "Authentication, Authorization, Sessions, JWT, OAuth 2.0, OIDC, and RBAC",
+      "status": "published",
+      "contentFile": "lessons/15-concepts.md",
+      "pairedLessonId": "16-practical",
+      "learningObjectives": [
+        "Distinguish clearly between authentication ('who are you?') and authorization ('what can you do?').",
+        "Trace the evolution of authentication from implicit trust, physical tokens, shared passphrases, and password hashing to MFA, asymmetric cryptography, and modern token-based systems.",
+        "Compare stateful session-based authentication (with cookies and persistent stores like Redis/DB) against stateless JWT-based authentication, including tradeoffs in scalability, revocation, and hybrid strategies.",
+        "Explain the purpose and workflow of API key authentication for programmatic and machine-to-machine communication.",
+        "Explain how OAuth 2.0 solves delegated authorization without password sharing and how OpenID Connect (OIDC) layers authentication on top via ID tokens.",
+        "Apply Role-Based Access Control (RBAC) to enforce granular permissions and HTTP 403 Forbidden responses.",
+        "Mitigate authentication vulnerabilities including user enumeration via overly specific error messages and timing attacks."
+      ],
+      "primaryConcepts": [
+        "Authentication vs. Authorization",
+        "Stateful Session-Based Authentication",
+        "Stateless JWT Authentication",
+        "HTTP Cookies in Auth Workflows",
+        "API Key Authentication",
+        "OAuth 2.0 (Delegated Authorization)",
+        "OpenID Connect (OIDC)",
+        "Role-Based Access Control (RBAC)",
+        "Auth Security Hardening (Generic Errors & Timing Attack Defense)"
+      ],
+      "engineeringProblems": [
+        "Maintaining user continuity across stateless HTTP requests",
+        "Scaling stateful sessions across globally distributed servers",
+        "Revoking compromised or unwanted stateless JWTs before expiry",
+        "Granting third-party apps scoped access without sharing user passwords (Delegation Problem)",
+        "Preventing insecure hardcoded 'god mode' admin backdoors",
+        "Account enumeration via informative login errors and timing side-channels"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        7
+      ]
+    },
+    {
+      "id": "16-practical",
+      "courseLessonNumber": 16,
+      "originalLessonNumber": 8,
+      "type": "practical",
+      "title": "Workspace Authentication, API Keys & RBAC Guards",
+      "originalVideoTitle": "8. Authentication and authorization for backend engineers",
+      "videoId": "A95rliroC8Q",
+      "videoUrl": "https://www.youtube.com/watch?v=A95rliroC8Q",
+      "videoDurationFormatted": "01:35:56",
+      "videoDurationSeconds": 5756,
+      "estimatedMinutes": 55,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Security & Auth",
+      "mainSubject": "Applying Authentication and authorization for backend engineers to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/16-practical.md",
+      "pairedLessonId": "15-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 08 (Authentication and authorization for backend engineers) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Authentication vs. Authorization",
+        "Stateful Session-Based Authentication",
+        "Stateless JWT Authentication",
+        "HTTP Cookies in Auth Workflows",
+        "API Key Authentication",
+        "OAuth 2.0 (Delegated Authorization)",
+        "OpenID Connect (OIDC)",
+        "Role-Based Access Control (RBAC)",
+        "Auth Security Hardening (Generic Errors & Timing Attack Defense)"
+      ],
+      "engineeringProblems": [
+        "Maintaining user continuity across stateless HTTP requests",
+        "Scaling stateful sessions across globally distributed servers",
+        "Revoking compromised or unwanted stateless JWTs before expiry",
+        "Granting third-party apps scoped access without sharing user passwords (Delegation Problem)",
+        "Preventing insecure hardcoded 'god mode' admin backdoors",
+        "Account enumeration via informative login errors and timing side-channels"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        7
+      ]
+    },
+    {
+      "id": "17-concepts",
+      "courseLessonNumber": 17,
+      "originalLessonNumber": 9,
+      "type": "concepts",
+      "title": "Validations and transformations for backend engineers",
+      "originalVideoTitle": "9. Validations and transformations for backend engineers",
+      "videoId": "qedj_JjjL-U",
+      "videoUrl": "https://www.youtube.com/watch?v=qedj_JjjL-U",
+      "videoDurationFormatted": "00:42:47",
+      "videoDurationSeconds": 2567,
+      "estimatedMinutes": 53,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Validation & Data Integrity",
+      "mainSubject": "Input Validation and Data Transformation Pipelines",
+      "status": "published",
+      "contentFile": "lessons/17-concepts.md",
+      "pairedLessonId": "18-practical",
+      "learningObjectives": [
+        "Identify where validation and transformation belong in a layered backend architecture (at the entry point after route matching, before executing controller/service business logic or database queries).",
+        "Explain why failing fast with HTTP 400 Bad Request at the entry point prevents database constraint errors and HTTP 500 Internal Server Errors.",
+        "Differentiate among syntactic validation, semantic validation, type validation, and complex cross-field/conditional validation.",
+        "Explain why data transformation (type casting and normalization) is paired with validation in a unified pipeline, especially for string-typed query parameters and inconsistent user formatting.",
+        "Articulate the distinct responsibilities of frontend validation (UX and immediate feedback) versus backend validation (mandatory security and data integrity)."
+      ],
+      "primaryConcepts": [
+        "Validation and Transformation Pipeline Placement",
+        "Layered Backend Architecture Overview",
+        "Syntactic Validation",
+        "Semantic Validation",
+        "Type Validation",
+        "Complex Cross-Field and Conditional Validation",
+        "Data Transformation (Casting and Normalization)",
+        "Frontend Validation vs. Backend Validation"
+      ],
+      "engineeringProblems": [
+        "Malformed client input causing database constraint failures and HTTP 500 errors",
+        "Query parameters arriving as strings despite numeric validation rules",
+        "Inconsistent client input formatting (casing, prefixes, date formats)",
+        "Relying solely on frontend form validation for API security"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "18-practical",
+      "courseLessonNumber": 18,
+      "originalLessonNumber": 9,
+      "type": "practical",
+      "title": "DTO Validation, Type Transformation & Input Sanitization",
+      "originalVideoTitle": "9. Validations and transformations for backend engineers",
+      "videoId": "qedj_JjjL-U",
+      "videoUrl": "https://www.youtube.com/watch?v=qedj_JjjL-U",
+      "videoDurationFormatted": "00:42:47",
+      "videoDurationSeconds": 2567,
+      "estimatedMinutes": 55,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Validation & Data Integrity",
+      "mainSubject": "Applying Validations and transformations for backend engineers to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/18-practical.md",
+      "pairedLessonId": "17-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 09 (Validations and transformations for backend engineers) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Validation and Transformation Pipeline Placement",
+        "Layered Backend Architecture Overview",
+        "Syntactic Validation",
+        "Semantic Validation",
+        "Type Validation",
+        "Complex Cross-Field and Conditional Validation",
+        "Data Transformation (Casting and Normalization)",
+        "Frontend Validation vs. Backend Validation"
+      ],
+      "engineeringProblems": [
+        "Malformed client input causing database constraint failures and HTTP 500 errors",
+        "Query parameters arriving as strings despite numeric validation rules",
+        "Inconsistent client input formatting (casing, prefixes, date formats)",
+        "Relying solely on frontend form validation for API security"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "19-concepts",
+      "courseLessonNumber": 19,
+      "originalLessonNumber": 10,
+      "type": "concepts",
+      "title": "What are controllers, services, repositories, middlewares and request context?",
+      "originalVideoTitle": "10. What are controllers, services, repositories, middlewares and request context?",
+      "videoId": "hyc-7w3pee8",
+      "videoUrl": "https://www.youtube.com/watch?v=hyc-7w3pee8",
+      "videoDurationFormatted": "00:59:57",
+      "videoDurationSeconds": 3597,
+      "estimatedMinutes": 70,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Backend Architecture",
+      "mainSubject": "In-Server Request Lifecycle: Controllers, Services, Repositories, Middlewares, and Request Context",
+      "status": "published",
+      "contentFile": "lessons/19-concepts.md",
+      "pairedLessonId": "20-practical",
+      "learningObjectives": [
+        "Trace the complete in-server HTTP request lifecycle from OS port forwarding through middlewares, routing, handlers/controllers, services, repositories, and response emission.",
+        "Separate responsibilities cleanly across Controllers/Handlers (HTTP I/O, binding, validation, status codes), Services (protocol-agnostic business logic and orchestration), and Repositories (single-responsibility database operations).",
+        "Explain how middlewares execute across request/response boundaries using `request`, `response`, and `next()` to eliminate cross-cutting code duplication.",
+        "Order middlewares deliberately (e.g., CORS -> logging -> authentication -> routing/handlers -> global error handling) based on unidirectional request flow and early termination.",
+        "Use request context as a request-scoped key-value state container to safely propagate authenticated identity/roles, distributed tracing request IDs, and cancellation/deadline signals without tight coupling."
+      ],
+      "primaryConcepts": [
+        "In-Server Request Lifecycle",
+        "Handler / Controller Layer",
+        "Service Layer",
+        "Repository Pattern (Database Layer)",
+        "Middlewares and the `next()` Chain",
+        "Middleware Execution Ordering",
+        "Request Context"
+      ],
+      "engineeringProblems": [
+        "Monolithic request handlers becoming unmaintainable and hard to debug",
+        "Duplicating cross-cutting logic across hundreds or thousands of API endpoints",
+        "Misordered middlewares missing errors or wasting work on unauthorized/disallowed requests",
+        "Client impersonation when trusting `userId` from request payloads",
+        "Sharing per-request state across decoupled middlewares and handlers without tight coupling"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "id": "20-practical",
+      "courseLessonNumber": 20,
+      "originalLessonNumber": 10,
+      "type": "practical",
+      "title": "Layered Architecture, Request-ID Middleware & Tenant Context",
+      "originalVideoTitle": "10. What are controllers, services, repositories, middlewares and request context?",
+      "videoId": "hyc-7w3pee8",
+      "videoUrl": "https://www.youtube.com/watch?v=hyc-7w3pee8",
+      "videoDurationFormatted": "00:59:57",
+      "videoDurationSeconds": 3597,
+      "estimatedMinutes": 55,
+      "arcId": "arc-2-request-lifecycle",
+      "domain": "Backend Architecture",
+      "mainSubject": "Applying What are controllers, services, repositories, middlewares and request context? to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/20-practical.md",
+      "pairedLessonId": "19-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 10 (What are controllers, services, repositories, middlewares and request context?) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "In-Server Request Lifecycle",
+        "Handler / Controller Layer",
+        "Service Layer",
+        "Repository Pattern (Database Layer)",
+        "Middlewares and the `next()` Chain",
+        "Middleware Execution Ordering",
+        "Request Context"
+      ],
+      "engineeringProblems": [
+        "Monolithic request handlers becoming unmaintainable and hard to debug",
+        "Duplicating cross-cutting logic across hundreds or thousands of API endpoints",
+        "Misordered middlewares missing errors or wasting work on unauthorized/disallowed requests",
+        "Client impersonation when trusting `userId` from request payloads",
+        "Sharing per-request state across decoupled middlewares and handlers without tight coupling"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "id": "21-concepts",
+      "courseLessonNumber": 21,
+      "originalLessonNumber": 11,
+      "type": "concepts",
+      "title": "Complete REST API Design",
+      "originalVideoTitle": "11. Complete REST API Design",
+      "videoId": "RG6q57DwV8Y",
+      "videoUrl": "https://www.youtube.com/watch?v=RG6q57DwV8Y",
+      "videoDurationFormatted": "02:03:34",
+      "videoDurationSeconds": 7414,
+      "estimatedMinutes": 134,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "API Design",
+      "mainSubject": "End-to-end REST API interface design, architectural constraints, URL conventions, HTTP semantics, CRUD patterns, pagination/sorting/filtering, and custom actions",
+      "status": "published",
+      "contentFile": "lessons/21-concepts.md",
+      "pairedLessonId": "22-practical",
+      "learningObjectives": [
+        "Explain the historical origin of REST (Tim Berners-Lee's World Wide Web and Roy Fielding's 2000 PhD dissertation) and how its six architectural constraints address web scalability.",
+        "Break down the meaning of Representational State Transfer (Representation, State, Transfer) and how resources are exchanged across clients and servers.",
+        "Design standardized, hierarchical REST API URLs using subdomains, API versioning, lowercase plural resource nouns, hyphens instead of spaces/underscores, and human-readable slugs.",
+        "Apply HTTP method semantics (GET, POST, PUT, PATCH, DELETE) and idempotency rules to CRUD operations and non-CRUD custom actions.",
+        "Follow a design-first API workflow starting from UI wireframes/requirements to identify noun resources, schema entities, and consistent endpoint interfaces before writing code.",
+        "Design list endpoints with offset/page-based pagination, sorting, and filtering using sane defaults and appropriate HTTP status codes (200, 201, 204, 404).",
+        "Enforce cross-resource API consistency, camelCase JSON payloads, avoidance of abbreviations, and interactive OpenAPI/Swagger documentation."
+      ],
+      "primaryConcepts": [
+        "REST Architectural Constraints",
+        "Representational State Transfer (REST) Fundamentals",
+        "RESTful URL Structure and Route Conventions",
+        "HTTP Methods and Idempotency",
+        "Design-First API Workflow & Resource Identification",
+        "CRUD Endpoint Design & Status Code Semantics",
+        "Pagination, Sorting, and Filtering on List Endpoints",
+        "Custom (Non-CRUD) Action Endpoints"
+      ],
+      "engineeringProblems": [
+        "Ambiguous and Inconsistent API Contracts",
+        "Unbounded List Responses Degrading Performance",
+        "Non-Deterministic Ordering in List Endpoints",
+        "Modeling Complex Domain Operations as Simple CRUD Updates",
+        "Misusing 404 Not Found on Empty Collection Queries",
+        "Cross-Environment URL Case Sensitivity and Encoding Issues"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        7,
+        10
+      ]
+    },
+    {
+      "id": "22-practical",
+      "courseLessonNumber": 22,
+      "originalLessonNumber": 11,
+      "type": "practical",
+      "title": "Complete REST API Design & Idempotent Document Intake",
+      "originalVideoTitle": "11. Complete REST API Design",
+      "videoId": "RG6q57DwV8Y",
+      "videoUrl": "https://www.youtube.com/watch?v=RG6q57DwV8Y",
+      "videoDurationFormatted": "02:03:34",
+      "videoDurationSeconds": 7414,
+      "estimatedMinutes": 55,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "API Design",
+      "mainSubject": "Applying Complete REST API Design to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/22-practical.md",
+      "pairedLessonId": "21-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 11 (Complete REST API Design) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "REST Architectural Constraints",
+        "Representational State Transfer (REST) Fundamentals",
+        "RESTful URL Structure and Route Conventions",
+        "HTTP Methods and Idempotency",
+        "Design-First API Workflow & Resource Identification",
+        "CRUD Endpoint Design & Status Code Semantics",
+        "Pagination, Sorting, and Filtering on List Endpoints",
+        "Custom (Non-CRUD) Action Endpoints"
+      ],
+      "engineeringProblems": [
+        "Ambiguous and Inconsistent API Contracts",
+        "Unbounded List Responses Degrading Performance",
+        "Non-Deterministic Ordering in List Endpoints",
+        "Modeling Complex Domain Operations as Simple CRUD Updates",
+        "Misusing 404 Not Found on Empty Collection Queries",
+        "Cross-Environment URL Case Sensitivity and Encoding Issues"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        7,
+        10
+      ]
+    },
+    {
+      "id": "23-concepts",
+      "courseLessonNumber": 23,
+      "originalLessonNumber": 12,
+      "type": "concepts",
+      "title": "Mastering Databases with Postgres",
+      "originalVideoTitle": "12. Mastering Databases with Postgres",
+      "videoId": "F7Vwp2Xo5Do",
+      "videoUrl": "https://www.youtube.com/watch?v=F7Vwp2Xo5Do",
+      "videoDurationFormatted": "02:45:24",
+      "videoDurationSeconds": 9924,
+      "estimatedMinutes": 175,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Data & Persistence",
+      "mainSubject": "Database fundamentals, disk vs RAM tradeoffs, SQL vs NoSQL, PostgreSQL data types, migrations, relational schema design, seeding, parameterized SQL querying, indexes, and triggers",
+      "status": "published",
+      "contentFile": "lessons/23-concepts.md",
+      "pairedLessonId": "24-practical",
+      "learningObjectives": [
+        "Explain why backend systems require disk-based Database Management Systems (DBMS) over flat text files, citing parsing overhead, lack of structure, and concurrent write races.",
+        "Compare primary memory (RAM) versus secondary storage (HDD/SSD) tradeoffs and map them to caching systems versus persistent databases.",
+        "Contrast relational (SQL) and non-relational (NoSQL) databases on schema enforcement, data integrity, and use-case fit (e.g., CRM vs CMS), and justify PostgreSQL as a default choice.",
+        "Select appropriate PostgreSQL data types including SERIAL/BIGSERIAL, DECIMAL/NUMERIC vs floating-point, TEXT vs CHAR/VARCHAR, TIMESTAMPTZ, UUID, JSON/JSONB, arrays, and custom ENUMs.",
+        "Manage schema evolution with version-controlled SQL up/down migrations using CLI tools like dbmate.",
+        "Model 1:1, 1:N, and M:N relational schemas with primary keys, composite keys, foreign keys, referential integrity actions (RESTRICT, CASCADE, SET NULL, SET DEFAULT), and CHECK/UNIQUE/NOT NULL constraints.",
+        "Write secure parameterized SQL queries with LEFT JOIN, JSONB row embedding (to_jsonb), case-insensitive ILIKE filtering, dynamic sorting, LIMIT/OFFSET pagination, and RETURNING clauses.",
+        "Optimize frequent WHERE, JOIN, and ORDER BY queries with targeted indexes while weighing write overhead, and automate updated_at maintenance using PostgreSQL functions and triggers."
+      ],
+      "primaryConcepts": [
+        "Persistence & Disk-Based Databases vs RAM",
+        "DBMS Responsibilities & Limitations of Text Files",
+        "Relational (SQL) vs Non-Relational (NoSQL) & Choosing PostgreSQL",
+        "PostgreSQL Data Types",
+        "Database Migrations (Up & Down)",
+        "Relational Schema Design, Constraints & Referential Integrity",
+        "Parameterized Queries & CRUD Querying",
+        "Database Indexes",
+        "Database Triggers & Custom Functions"
+      ],
+      "engineeringProblems": [
+        "Concurrent Write Race Conditions in Flat Files",
+        "Floating-Point Rounding Errors in Financial Data",
+        "Unnecessary Schema Migrations from Arbitrary VARCHAR Lengths",
+        "Untracked Manual Database Changes in Production",
+        "SQL Injection via String Concatenation",
+        "Full Table Sequential Scans on Large Tables",
+        "Over-Indexing Causing Write Overhead",
+        "Stale updated_at Timestamps on Row Modifications",
+        "Data Corruption from Orphaned Records & Missing Constraints"
+      ],
+      "dependsOnOriginalLessons": [
+        7,
+        8,
+        10,
+        11
+      ]
+    },
+    {
+      "id": "24-practical",
+      "courseLessonNumber": 24,
+      "originalLessonNumber": 12,
+      "type": "practical",
+      "title": "PostgreSQL Schema, TypeORM Repositories, Migrations & Indexes",
+      "originalVideoTitle": "12. Mastering Databases with Postgres",
+      "videoId": "F7Vwp2Xo5Do",
+      "videoUrl": "https://www.youtube.com/watch?v=F7Vwp2Xo5Do",
+      "videoDurationFormatted": "02:45:24",
+      "videoDurationSeconds": 9924,
+      "estimatedMinutes": 55,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Data & Persistence",
+      "mainSubject": "Applying Mastering Databases with Postgres to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/24-practical.md",
+      "pairedLessonId": "23-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 12 (Mastering Databases with Postgres) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Persistence & Disk-Based Databases vs RAM",
+        "DBMS Responsibilities & Limitations of Text Files",
+        "Relational (SQL) vs Non-Relational (NoSQL) & Choosing PostgreSQL",
+        "PostgreSQL Data Types",
+        "Database Migrations (Up & Down)",
+        "Relational Schema Design, Constraints & Referential Integrity",
+        "Parameterized Queries & CRUD Querying",
+        "Database Indexes",
+        "Database Triggers & Custom Functions"
+      ],
+      "engineeringProblems": [
+        "Concurrent Write Race Conditions in Flat Files",
+        "Floating-Point Rounding Errors in Financial Data",
+        "Unnecessary Schema Migrations from Arbitrary VARCHAR Lengths",
+        "Untracked Manual Database Changes in Production",
+        "SQL Injection via String Concatenation",
+        "Full Table Sequential Scans on Large Tables",
+        "Over-Indexing Causing Write Overhead",
+        "Stale updated_at Timestamps on Row Modifications",
+        "Data Corruption from Orphaned Records & Missing Constraints"
+      ],
+      "dependsOnOriginalLessons": [
+        7,
+        8,
+        10,
+        11
+      ]
+    },
+    {
+      "id": "25-concepts",
+      "courseLessonNumber": 25,
+      "originalLessonNumber": 13,
+      "type": "concepts",
+      "title": "Caching, the secret behind it all",
+      "originalVideoTitle": "13. Caching, the secret behind it all",
+      "videoId": "estH64OkwxU",
+      "videoUrl": "https://www.youtube.com/watch?v=estH64OkwxU",
+      "videoDurationFormatted": "01:04:22",
+      "videoDurationSeconds": 3862,
+      "estimatedMinutes": 74,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Caching & Performance",
+      "mainSubject": "Multi-layer caching fundamentals (CDN, DNS, CPU/RAM hardware, in-memory key-value stores), caching strategies, eviction policies, and practical backend use cases",
+      "status": "published",
+      "contentFile": "lessons/25-concepts.md",
+      "pairedLessonId": "26-practical",
+      "learningObjectives": [
+        "Define caching as storing a high-value subset of primary data in a faster, lower-effort location to avoid repeated heavy computation or large data transfers.",
+        "Explain how large-scale platforms (Google Search, Netflix, X/Twitter) apply distributed caches, CDNs, and pre-computed in-memory caches.",
+        "Trace network-level caching across Content Delivery Networks (edge servers, Points of Presence, origin servers, TTL) and multi-layer DNS resolution (OS, browser, recursive resolver, authoritative name server).",
+        "Contrast CPU caches (L1/L2/L3), primary memory (RAM: fast, electrical direct access, limited, volatile), and secondary disk storage (HDD/SSD: slower, high capacity, non-volatile) to explain why in-memory key-value stores like Redis/Memcached/Valkey are fast.",
+        "Compare Lazy Caching (Cache-Aside) and Write-Through caching strategies on write overhead versus cache freshness.",
+        "Distinguish cache eviction policies (No Eviction, LRU, LFU, TTL-based eviction) when in-memory cache capacity is exhausted.",
+        "Apply in-memory caching to four core backend use cases: database query caching, session storage, external API response caching, and IP-based rate limiting."
+      ],
+      "primaryConcepts": [
+        "Caching Fundamentals (Subset, Cache Hit, Cache Miss)",
+        "Content Delivery Networks (CDN) & Edge Caching",
+        "Multi-Layer DNS Caching",
+        "Hardware Memory Hierarchy & In-Memory Stores",
+        "Caching Strategies (Cache-Aside / Lazy vs Write-Through)",
+        "Cache Eviction Policies",
+        "Practical Backend Caching Use Cases"
+      ],
+      "engineeringProblems": [
+        "Repeated Expensive Computation Under High Concurrency",
+        "High Geographic Latency & Origin Overload for Global Media",
+        "External Third-Party API Rate Limits & Billing Spikes",
+        "Database Saturation from High-Frequency Per-Request Lookups",
+        "Bounded RAM Capacity & Out-of-Memory Cache Failures",
+        "Cache Staleness vs Write Latency Tradeoff"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        8,
+        10,
+        12
+      ]
+    },
+    {
+      "id": "26-practical",
+      "courseLessonNumber": 26,
+      "originalLessonNumber": 13,
+      "type": "practical",
+      "title": "Redis Caching & Cache Invalidation for Workspace Metadata",
+      "originalVideoTitle": "13. Caching, the secret behind it all",
+      "videoId": "estH64OkwxU",
+      "videoUrl": "https://www.youtube.com/watch?v=estH64OkwxU",
+      "videoDurationFormatted": "01:04:22",
+      "videoDurationSeconds": 3862,
+      "estimatedMinutes": 55,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Caching & Performance",
+      "mainSubject": "Applying Caching, the secret behind it all to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/26-practical.md",
+      "pairedLessonId": "25-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 13 (Caching, the secret behind it all) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Caching Fundamentals (Subset, Cache Hit, Cache Miss)",
+        "Content Delivery Networks (CDN) & Edge Caching",
+        "Multi-Layer DNS Caching",
+        "Hardware Memory Hierarchy & In-Memory Stores",
+        "Caching Strategies (Cache-Aside / Lazy vs Write-Through)",
+        "Cache Eviction Policies",
+        "Practical Backend Caching Use Cases"
+      ],
+      "engineeringProblems": [
+        "Repeated Expensive Computation Under High Concurrency",
+        "High Geographic Latency & Origin Overload for Global Media",
+        "External Third-Party API Rate Limits & Billing Spikes",
+        "Database Saturation from High-Frequency Per-Request Lookups",
+        "Bounded RAM Capacity & Out-of-Memory Cache Failures",
+        "Cache Staleness vs Write Latency Tradeoff"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        8,
+        10,
+        12
+      ]
+    },
+    {
+      "id": "27-concepts",
+      "courseLessonNumber": 27,
+      "originalLessonNumber": 14,
+      "type": "concepts",
+      "title": "Task queues and background jobs",
+      "originalVideoTitle": "14. Task queues and background jobs",
+      "videoId": "r-nQsyguU1Y",
+      "videoUrl": "https://www.youtube.com/watch?v=r-nQsyguU1Y",
+      "videoDurationFormatted": "00:55:47",
+      "videoDurationSeconds": 3347,
+      "estimatedMinutes": 66,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Async Processing & Queues",
+      "mainSubject": "Asynchronous background task processing, producer-broker-consumer queue architecture, acknowledgements, visibility timeout, retries, job patterns, and production design considerations",
+      "status": "published",
+      "contentFile": "lessons/27-concepts.md",
+      "pairedLessonId": "28-practical",
+      "learningObjectives": [
+        "Define background tasks as asynchronous work executed outside the synchronous HTTP request-response lifecycle to keep APIs responsive and resilient.",
+        "Identify common workloads suited for background processing, including transactional emails, media resizing/encoding, scheduled PDF reports, push notifications, and account deletion.",
+        "Explain the producer -> broker (queue) -> consumer (worker) architecture including payload serialization/deserialization, enqueuing, dequeuing, and dedicated queues per job type.",
+        "Describe reliability mechanisms in task queues: worker acknowledgements, visibility timeouts to prevent lost jobs on crashes, and retry strategies with exponential backoff and max retry limits.",
+        "Classify background jobs into four patterns: one-off tasks, recurring/scheduled cron tasks, chained parent-child pipelines (with parallel branches), and batch fan-out tasks.",
+        "Apply production design principles for background jobs: idempotency via transactions/rollbacks, robust error handling and logging, Prometheus/Grafana queue monitoring and alerting, horizontal worker scaling, ordered delivery, external-API rate limiting, and keeping tasks small and focused."
+      ],
+      "primaryConcepts": [
+        "Background Tasks & Offloading the Request-Response Lifecycle",
+        "Producer-Broker-Consumer Task Queue Architecture",
+        "Acknowledgements, Visibility Timeout & Retries with Exponential Backoff",
+        "Background Task Patterns (One-Off, Recurring, Chained, Batch)",
+        "Production Design Considerations & Best Practices"
+      ],
+      "engineeringProblems": [
+        "Synchronous External Service Failures Breaking Core User Flows",
+        "API Timeouts on Heavy Multi-Resource Workloads",
+        "Lost Tasks When Workers Crash Mid-Execution",
+        "Partial Side Effects During Task Retries",
+        "Monolithic Long-Running Tasks Wasting Compute on Retry",
+        "Overloading Rate-Limited External APIs from Background Workers"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        7,
+        8,
+        11,
+        13
+      ]
+    },
+    {
+      "id": "28-practical",
+      "courseLessonNumber": 28,
+      "originalLessonNumber": 14,
+      "type": "practical",
+      "title": "Async Document Extraction & Indexing Queues with BullMQ",
+      "originalVideoTitle": "14. Task queues and background jobs",
+      "videoId": "r-nQsyguU1Y",
+      "videoUrl": "https://www.youtube.com/watch?v=r-nQsyguU1Y",
+      "videoDurationFormatted": "00:55:47",
+      "videoDurationSeconds": 3347,
+      "estimatedMinutes": 55,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Async Processing & Queues",
+      "mainSubject": "Applying Task queues and background jobs to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/28-practical.md",
+      "pairedLessonId": "27-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 14 (Task queues and background jobs) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Background Tasks & Offloading the Request-Response Lifecycle",
+        "Producer-Broker-Consumer Task Queue Architecture",
+        "Acknowledgements, Visibility Timeout & Retries with Exponential Backoff",
+        "Background Task Patterns (One-Off, Recurring, Chained, Batch)",
+        "Production Design Considerations & Best Practices"
+      ],
+      "engineeringProblems": [
+        "Synchronous External Service Failures Breaking Core User Flows",
+        "API Timeouts on Heavy Multi-Resource Workloads",
+        "Lost Tasks When Workers Crash Mid-Execution",
+        "Partial Side Effects During Task Retries",
+        "Monolithic Long-Running Tasks Wasting Compute on Retry",
+        "Overloading Rate-Limited External APIs from Background Workers"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        7,
+        8,
+        11,
+        13
+      ]
+    },
+    {
+      "id": "29-concepts",
+      "courseLessonNumber": 29,
+      "originalLessonNumber": 15,
+      "type": "concepts",
+      "title": "Full text search using Elasticsearch for blazingly fast search",
+      "originalVideoTitle": "15. Full text search using Elasticsearch for blazingly fast search",
+      "videoId": "7_sovzAhRSM",
+      "videoUrl": "https://www.youtube.com/watch?v=7_sovzAhRSM",
+      "videoDurationFormatted": "00:32:07",
+      "videoDurationSeconds": 1927,
+      "estimatedMinutes": 42,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Search Systems",
+      "mainSubject": "Limitations of SQL ILIKE substring search, inverted index fundamentals, Apache Lucene & Elasticsearch, BM25 relevance scoring, typo tolerance/type-ahead, and a live Postgres vs Elasticsearch benchmark",
+      "status": "published",
+      "contentFile": "lessons/29-concepts.md",
+      "pairedLessonId": "30-practical",
+      "learningObjectives": [
+        "Explain why relational SQL substring search (ILIKE '%term%') degrades from milliseconds to tens of seconds at scale and lacks relevance ranking and typo tolerance.",
+        "Describe how an inverted index flips document scanning into term-to-document-and-position lookups to power fast full-text search.",
+        "Identify Apache Lucene as the underlying inverted-index engine behind Elasticsearch and compare when to use PostgreSQL built-in full-text search versus Elasticsearch.",
+        "Explain how Elasticsearch relevance scoring (BM25) ranks results using term frequency, document frequency, document length, and configurable field boosting.",
+        "Differentiate Elasticsearch field mapping types (text for analyzed full-text search vs keyword for exact matching) and JSON-based Query DSL.",
+        "Recognize broader Elasticsearch capabilities and use cases including typo-tolerant search, type-ahead autocomplete interfaces, and log analytics via the ELK stack.",
+        "Interpret empirical latency differences between PostgreSQL ILIKE and Elasticsearch on a 50,000-record dataset using streamed side-by-side API responses."
+      ],
+      "primaryConcepts": [
+        "Limitations of Relational SQL Substring Search (ILIKE)",
+        "Inverted Index",
+        "Apache Lucene & Elasticsearch",
+        "Relevance Scoring (BM25) & Field Boosting",
+        "Advanced Search Capabilities & ELK Stack Use Cases",
+        "Live Postgres ILIKE vs Elasticsearch Benchmark"
+      ],
+      "engineeringProblems": [
+        "Full Table Character-by-Character Scans in SQL ILIKE Queries",
+        "Absence of Relevance Ranking in SQL Pattern Matching",
+        "Zero Typo Tolerance in Exact Substring Queries",
+        "Single-Query Write Limits During Bulk Data Ingestion"
+      ],
+      "dependsOnOriginalLessons": [
+        12
+      ]
+    },
+    {
+      "id": "30-practical",
+      "courseLessonNumber": 30,
+      "originalLessonNumber": 15,
+      "type": "practical",
+      "title": "Tenant-Scoped Full-Text Document Search with Elasticsearch",
+      "originalVideoTitle": "15. Full text search using Elasticsearch for blazingly fast search",
+      "videoId": "7_sovzAhRSM",
+      "videoUrl": "https://www.youtube.com/watch?v=7_sovzAhRSM",
+      "videoDurationFormatted": "00:32:07",
+      "videoDurationSeconds": 1927,
+      "estimatedMinutes": 55,
+      "arcId": "arc-3-api-data-infrastructure",
+      "domain": "Search Systems",
+      "mainSubject": "Applying Full text search using Elasticsearch for blazingly fast search to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/30-practical.md",
+      "pairedLessonId": "29-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 15 (Full text search using Elasticsearch for blazingly fast search) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Limitations of Relational SQL Substring Search (ILIKE)",
+        "Inverted Index",
+        "Apache Lucene & Elasticsearch",
+        "Relevance Scoring (BM25) & Field Boosting",
+        "Advanced Search Capabilities & ELK Stack Use Cases",
+        "Live Postgres ILIKE vs Elasticsearch Benchmark"
+      ],
+      "engineeringProblems": [
+        "Full Table Character-by-Character Scans in SQL ILIKE Queries",
+        "Absence of Relevance Ranking in SQL Pattern Matching",
+        "Zero Typo Tolerance in Exact Substring Queries",
+        "Single-Query Write Limits During Bulk Data Ingestion"
+      ],
+      "dependsOnOriginalLessons": [
+        12
+      ]
+    },
+    {
+      "id": "31-concepts",
+      "courseLessonNumber": 31,
+      "originalLessonNumber": 16,
+      "type": "concepts",
+      "title": "Error Handling and Building Fault Tolerant Systems",
+      "originalVideoTitle": "16. Error Handling and Building Fault Tolerant Systems",
+      "videoId": "8NaM_9aKS24",
+      "videoUrl": "https://www.youtube.com/watch?v=8NaM_9aKS24",
+      "videoDurationFormatted": "01:09:25",
+      "videoDurationSeconds": 4165,
+      "estimatedMinutes": 79,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Reliability & Fault Tolerance",
+      "mainSubject": "Backend Error Taxonomy, Proactive Error Detection, Fault Tolerance, and Global Error Handling",
+      "status": "published",
+      "contentFile": "lessons/31-concepts.md",
+      "pairedLessonId": "32-practical",
+      "learningObjectives": [
+        "Classify the primary categories of backend errors—logic, database, external service, input validation, and configuration errors—and explain their failure modes.",
+        "Design proactive error detection mechanisms including startup configuration validation, liveness/readiness health checks, database query checks, and synthetic checks for external dependencies.",
+        "Select appropriate immediate response and recovery strategies (retries with exponential backoff, containment, graceful degradation, automatic vs. manual recovery, and data recovery).",
+        "Architect a centralized global error handling middleware that maps low-level repository, service, and validation errors into consistent, safe HTTP status codes and payloads.",
+        "Prevent information disclosure and account enumeration by sanitizing client-facing error messages and excluding sensitive user data from logs."
+      ],
+      "primaryConcepts": [
+        "Fault-Tolerant Mindset",
+        "Backend Error Taxonomy",
+        "Proactive Error Detection",
+        "Global Error Handling Middleware",
+        "Error Handling Security Hygiene"
+      ],
+      "engineeringProblems": [
+        "Silent Business Logic Corruption",
+        "Database Outages, Pool Exhaustion, Deadlocks, and Constraint Failures",
+        "External Dependency Failures and Rate Limiting",
+        "Runtime Failures from Missing Environment Configuration",
+        "Inconsistent and Redundant Error Handling Across Layers",
+        "Information Leakage and Account Enumeration via Errors and Logs"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        8,
+        9,
+        10,
+        12,
+        13,
+        14
+      ]
+    },
+    {
+      "id": "32-practical",
+      "courseLessonNumber": 32,
+      "originalLessonNumber": 16,
+      "type": "practical",
+      "title": "Global Error Handling, Retries & Fault-Tolerant Boundaries",
+      "originalVideoTitle": "16. Error Handling and Building Fault Tolerant Systems",
+      "videoId": "8NaM_9aKS24",
+      "videoUrl": "https://www.youtube.com/watch?v=8NaM_9aKS24",
+      "videoDurationFormatted": "01:09:25",
+      "videoDurationSeconds": 4165,
+      "estimatedMinutes": 55,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Reliability & Fault Tolerance",
+      "mainSubject": "Applying Error Handling and Building Fault Tolerant Systems to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/32-practical.md",
+      "pairedLessonId": "31-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 16 (Error Handling and Building Fault Tolerant Systems) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Fault-Tolerant Mindset",
+        "Backend Error Taxonomy",
+        "Proactive Error Detection",
+        "Global Error Handling Middleware",
+        "Error Handling Security Hygiene"
+      ],
+      "engineeringProblems": [
+        "Silent Business Logic Corruption",
+        "Database Outages, Pool Exhaustion, Deadlocks, and Constraint Failures",
+        "External Dependency Failures and Rate Limiting",
+        "Runtime Failures from Missing Environment Configuration",
+        "Inconsistent and Redundant Error Handling Across Layers",
+        "Information Leakage and Account Enumeration via Errors and Logs"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        8,
+        9,
+        10,
+        12,
+        13,
+        14
+      ]
+    },
+    {
+      "id": "33-concepts",
+      "courseLessonNumber": 33,
+      "originalLessonNumber": 17,
+      "type": "concepts",
+      "title": "Production-grade Configuration Management",
+      "originalVideoTitle": "17. Production-grade Configuration Management",
+      "videoId": "GR9NtirPXyc",
+      "videoUrl": "https://www.youtube.com/watch?v=GR9NtirPXyc",
+      "videoDurationFormatted": "00:36:13",
+      "videoDurationSeconds": 2173,
+      "estimatedMinutes": 46,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Configuration Management",
+      "mainSubject": "Backend Configuration Types, Storage Sources, Environment Priorities, Secrets Security, and Startup Validation",
+      "status": "published",
+      "contentFile": "lessons/33-concepts.md",
+      "pairedLessonId": "34-practical",
+      "learningObjectives": [
+        "Explain the full scope of backend configuration management beyond secrets, covering application settings, database configs, external services, feature flags, infrastructure, security, performance tuning, and business rules.",
+        "Diagnose the risks of configuration chaos in distributed systems and contrast the stakes of backend vs. frontend misconfiguration.",
+        "Evaluate configuration storage mechanisms (environment variables, JSON/YAML/TOML files, key-value stores, cloud secret managers, and hybrid priority-ordered loading).",
+        "Tailor configuration values across development, test, staging, and production environments without modifying application code.",
+        "Implement production-grade configuration security (no hardcoded secrets, encryption at rest and in transit, least-privilege access control, secret rotation) and strict startup schema validation."
+      ],
+      "primaryConcepts": [
+        "Scope of Configuration Management",
+        "Configuration Categories",
+        "Configuration Storage and Sources",
+        "Environment-Specific Configuration Priorities",
+        "Configuration Security and Startup Validation"
+      ],
+      "engineeringProblems": [
+        "Configuration Chaos and Irreproducible Production Bugs",
+        "Request Drops from Misaligned Server Timeouts",
+        "Production Log Clutter vs. Local Debugging Visibility",
+        "Excessive Staging Cloud Costs",
+        "Over-Privileged Secret Access and Stale Credentials",
+        "Silent Runtime Failures from Unvalidated Configuration"
+      ],
+      "dependsOnOriginalLessons": [
+        9,
+        12,
+        16
+      ]
+    },
+    {
+      "id": "34-practical",
+      "courseLessonNumber": 34,
+      "originalLessonNumber": 17,
+      "type": "practical",
+      "title": "Fail-Fast Typed Configuration & Secrets Management",
+      "originalVideoTitle": "17. Production-grade Configuration Management",
+      "videoId": "GR9NtirPXyc",
+      "videoUrl": "https://www.youtube.com/watch?v=GR9NtirPXyc",
+      "videoDurationFormatted": "00:36:13",
+      "videoDurationSeconds": 2173,
+      "estimatedMinutes": 55,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Configuration Management",
+      "mainSubject": "Applying Production-grade Configuration Management to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/34-practical.md",
+      "pairedLessonId": "33-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 17 (Production-grade Configuration Management) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Scope of Configuration Management",
+        "Configuration Categories",
+        "Configuration Storage and Sources",
+        "Environment-Specific Configuration Priorities",
+        "Configuration Security and Startup Validation"
+      ],
+      "engineeringProblems": [
+        "Configuration Chaos and Irreproducible Production Bugs",
+        "Request Drops from Misaligned Server Timeouts",
+        "Production Log Clutter vs. Local Debugging Visibility",
+        "Excessive Staging Cloud Costs",
+        "Over-Privileged Secret Access and Stale Credentials",
+        "Silent Runtime Failures from Unvalidated Configuration"
+      ],
+      "dependsOnOriginalLessons": [
+        9,
+        12,
+        16
+      ]
+    },
+    {
+      "id": "35-concepts",
+      "courseLessonNumber": 35,
+      "originalLessonNumber": 18,
+      "type": "concepts",
+      "title": "Logging, Monitoring and Observability",
+      "originalVideoTitle": "18. Logging, Monitoring and Observability",
+      "videoId": "5PEuwgLOQQM",
+      "videoUrl": "https://www.youtube.com/watch?v=5PEuwgLOQQM",
+      "videoDurationFormatted": "00:39:51",
+      "videoDurationSeconds": 2391,
+      "estimatedMinutes": 50,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Observability & Operations",
+      "mainSubject": "Three Pillars of Observability (Logs, Metrics, Traces), Log Levels & Structured Logging, Instrumentation, OpenTelemetry, and Practical Go/New Relic Walkthrough",
+      "status": "published",
+      "contentFile": "lessons/35-concepts.md",
+      "pairedLessonId": "36-practical",
+      "learningObjectives": [
+        "Distinguish logging, monitoring, and observability and explain how observability goes beyond knowing something is wrong to diagnosing exactly why it is wrong.",
+        "Explain the three pillars of observability—logs, metrics, and traces—and trace an end-to-end production debugging workflow from alert to metrics to correlated logs to traces.",
+        "Choose appropriate log levels (DEBUG, INFO, WARN, ERROR, FATAL) and apply unstructured human-readable console logs in development vs. structured JSON logs in production.",
+        "Instrument HTTP requests and service methods with transactions, spans, and contextual metadata (request ID, user ID, tenant ID, business attributes) propagated via request context.",
+        "Evaluate open-source observability stacks (Grafana, Prometheus, Loki, Promtail, Jaeger, ELK, OpenTelemetry) against managed all-in-one platforms (New Relic, Datadog)."
+      ],
+      "primaryConcepts": [
+        "Observability on a Spectrum",
+        "Three Pillars of Observability (Logs, Metrics, Traces)",
+        "End-to-End Observability Debugging Workflow",
+        "Log Levels and Structured vs. Unstructured Logging",
+        "Code Instrumentation and Context-Propagated Tracing"
+      ],
+      "engineeringProblems": [
+        "Blind Spots in Distributed Production Systems",
+        "Alerts Without Root-Cause Context",
+        "Unparseable Plain-Text Logs in Production vs. Unreadable JSON Locally",
+        "Overwhelming Telemetry Pipelines with Zero-Delay Polling",
+        "Operational Complexity of Self-Hosted Observability Stacks"
+      ],
+      "dependsOnOriginalLessons": [
+        10,
+        16,
+        17
+      ]
+    },
+    {
+      "id": "36-practical",
+      "courseLessonNumber": 36,
+      "originalLessonNumber": 18,
+      "type": "practical",
+      "title": "Structured Logging, Metrics & Distributed Request Tracing",
+      "originalVideoTitle": "18. Logging, Monitoring and Observability",
+      "videoId": "5PEuwgLOQQM",
+      "videoUrl": "https://www.youtube.com/watch?v=5PEuwgLOQQM",
+      "videoDurationFormatted": "00:39:51",
+      "videoDurationSeconds": 2391,
+      "estimatedMinutes": 55,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Observability & Operations",
+      "mainSubject": "Applying Logging, Monitoring and Observability to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/36-practical.md",
+      "pairedLessonId": "35-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 18 (Logging, Monitoring and Observability) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Observability on a Spectrum",
+        "Three Pillars of Observability (Logs, Metrics, Traces)",
+        "End-to-End Observability Debugging Workflow",
+        "Log Levels and Structured vs. Unstructured Logging",
+        "Code Instrumentation and Context-Propagated Tracing"
+      ],
+      "engineeringProblems": [
+        "Blind Spots in Distributed Production Systems",
+        "Alerts Without Root-Cause Context",
+        "Unparseable Plain-Text Logs in Production vs. Unreadable JSON Locally",
+        "Overwhelming Telemetry Pipelines with Zero-Delay Polling",
+        "Operational Complexity of Self-Hosted Observability Stacks"
+      ],
+      "dependsOnOriginalLessons": [
+        10,
+        16,
+        17
+      ]
+    },
+    {
+      "id": "37-concepts",
+      "courseLessonNumber": 37,
+      "originalLessonNumber": 19,
+      "type": "concepts",
+      "title": "Graceful Shutdown",
+      "originalVideoTitle": "19. Graceful Shutdown",
+      "videoId": "6rfBgphiCWM",
+      "videoUrl": "https://www.youtube.com/watch?v=6rfBgphiCWM",
+      "videoDurationFormatted": "00:35:56",
+      "videoDurationSeconds": 2156,
+      "estimatedMinutes": 46,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Lifecycle & Reliability",
+      "mainSubject": "Process Lifecycle, Unix Signals (SIGTERM, SIGINT, SIGKILL), Connection Draining, Shutdown Timeouts, and Reverse-Order Resource Cleanup",
+      "status": "published",
+      "contentFile": "lessons/37-concepts.md",
+      "pairedLessonId": "38-practical",
+      "learningObjectives": [
+        "Explain why abrupt server termination during deployments causes lost transactions, double charges, race conditions, and data corruption even with zero-downtime deployment setups.",
+        "Describe the operating system process lifecycle and how Unix interprocess communication (IPC) signals communicate shutdown intent to backend processes.",
+        "Differentiate SIGTERM, SIGINT, and SIGKILL—who sends each signal, which ones can be caught and handled identically, and why SIGKILL cannot be caught or ignored.",
+        "Design a three-step connection draining procedure (stop accepting new connections, finish in-flight requests, close connections) bounded by an appropriate shutdown timeout.",
+        "Implement clean resource teardown (HTTP servers, database connection pools/transactions, Redis/background workers, file handles) in reverse acquisition order."
+      ],
+      "primaryConcepts": [
+        "Graceful Shutdown Purpose",
+        "Process Lifecycle & Unix Signals (IPC)",
+        "SIGTERM, SIGINT, and SIGKILL Semantics",
+        "Connection Draining and Shutdown Timeouts",
+        "Reverse-Order Resource Cleanup"
+      ],
+      "engineeringProblems": [
+        "Mid-Transaction Corruption During Deployments",
+        "Forced SIGKILL When Polite Signals Are Ignored",
+        "Shutdown Timeout Sizing Trade-off",
+        "Resource Exhaustion and Dependency Breakage During Teardown"
+      ],
+      "dependsOnOriginalLessons": [
+        12,
+        14,
+        16,
+        18
+      ]
+    },
+    {
+      "id": "38-practical",
+      "courseLessonNumber": 38,
+      "originalLessonNumber": 19,
+      "type": "practical",
+      "title": "Graceful HTTP & Background Worker Shutdown on SIGTERM",
+      "originalVideoTitle": "19. Graceful Shutdown",
+      "videoId": "6rfBgphiCWM",
+      "videoUrl": "https://www.youtube.com/watch?v=6rfBgphiCWM",
+      "videoDurationFormatted": "00:35:56",
+      "videoDurationSeconds": 2156,
+      "estimatedMinutes": 55,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Lifecycle & Reliability",
+      "mainSubject": "Applying Graceful Shutdown to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/38-practical.md",
+      "pairedLessonId": "37-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 19 (Graceful Shutdown) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Graceful Shutdown Purpose",
+        "Process Lifecycle & Unix Signals (IPC)",
+        "SIGTERM, SIGINT, and SIGKILL Semantics",
+        "Connection Draining and Shutdown Timeouts",
+        "Reverse-Order Resource Cleanup"
+      ],
+      "engineeringProblems": [
+        "Mid-Transaction Corruption During Deployments",
+        "Forced SIGKILL When Polite Signals Are Ignored",
+        "Shutdown Timeout Sizing Trade-off",
+        "Resource Exhaustion and Dependency Breakage During Teardown"
+      ],
+      "dependsOnOriginalLessons": [
+        12,
+        14,
+        16,
+        18
+      ]
+    },
+    {
+      "id": "39-concepts",
+      "courseLessonNumber": 39,
+      "originalLessonNumber": 20,
+      "type": "concepts",
+      "title": "Backend Security: Everything You Need to Know",
+      "originalVideoTitle": "20. Backend Security: Everything You Need to Know",
+      "videoId": "xB1C1xZZW4k",
+      "videoUrl": "https://www.youtube.com/watch?v=xB1C1xZZW4k",
+      "videoDurationFormatted": "02:50:02",
+      "videoDurationSeconds": 10202,
+      "estimatedMinutes": 180,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Security",
+      "mainSubject": "Backend Security Mindset, Injection Attacks (SQL/NoSQL/Command), Password Hashing & Salting, Sessions & Cookies vs. JWT, Layered Rate Limiting, Authorization Vulnerabilities (BOLA/IDOR/BFLA), XSS, CSRF, Security Misconfiguration, and Defense in Depth",
+      "status": "published",
+      "contentFile": "lessons/39-concepts.md",
+      "pairedLessonId": "40-practical",
+      "learningObjectives": [
+        "Adopt an attacker's mental model by identifying trust boundaries and challenging implicit developer assumptions whenever data crosses between systems, languages, or privilege levels.",
+        "Explain the root cause of injection attacks (confusing data with code) and prevent SQL injection, NoSQL operator injection, and OS command injection using parameterized queries, argument arrays, least-privilege DB credentials (DML-only), and strict input validation.",
+        "Design secure authentication and credential storage using slow salted password hashing (Argon2id, bcrypt, scrypt), CSPRNG session IDs, hardened cookies (HttpOnly, Secure, SameSite), and layered rate limiting (per-IP, per-account, global).",
+        "Evaluate stateful server-side sessions against stateless JWTs—including revocation workarounds (blacklists, short-lived access + refresh tokens), Base64 payload transparency, and storage security.",
+        "Prevent horizontal (BOLA/IDOR) and vertical (BFLA) broken access control by enforcing authorization at the point of data access, returning 404 instead of 403 to prevent resource enumeration, adopting default-deny policies, using UUIDs, writing automated auth tests, and logging audit events.",
+        "Mitigate browser-adjacent and configuration threats including stored/reflected/DOM XSS (sanitization + CSP), CSRF (SameSite cookies + CORS), leaked VCS secrets, debug mode in production, and missing security headers (X-Frame-Options)."
+      ],
+      "primaryConcepts": [
+        "Security Mindset: Assumptions, Boundaries, and Defense in Depth",
+        "Injection Attacks (SQL, NoSQL, and OS Command Injection)",
+        "Password Storage: Hashing, Salting, and Slow KDFs",
+        "Session Management, Cookie Security Flags, and Stateful vs. Stateless (JWT) Auth",
+        "Layered Rate Limiting for Authentication",
+        "Authorization Vulnerabilities: Horizontal (BOLA/IDOR) & Vertical (BFLA)",
+        "Cross-Site Scripting (XSS), CSRF, and Security Misconfiguration"
+      ],
+      "engineeringProblems": [
+        "SQL Injection via String Concatenation",
+        "NoSQL Operator Injection",
+        "OS Command Injection via Shell Invocation",
+        "Credential Compromise via Plaintext, Unsalted, or Fast-Hashed Passwords",
+        "Session Hijacking, Token Theft, and JWT Revocation Gaps",
+        "Brute Force, Password Spraying, and Auth Endpoint DoS",
+        "Broken Object & Function Level Authorization (BOLA/IDOR, BFLA) and Resource Enumeration",
+        "Stored/Reflected/DOM XSS and Cross-Site Request Forgery",
+        "Security Misconfiguration (Git Secrets, Prod Debug Logs, Missing Headers)"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        8,
+        9,
+        10,
+        12,
+        16,
+        17,
+        18
+      ]
+    },
+    {
+      "id": "40-practical",
+      "courseLessonNumber": 40,
+      "originalLessonNumber": 20,
+      "type": "practical",
+      "title": "Hardening DocuFlow Against OWASP Threats & Rate Limiting",
+      "originalVideoTitle": "20. Backend Security: Everything You Need to Know",
+      "videoId": "xB1C1xZZW4k",
+      "videoUrl": "https://www.youtube.com/watch?v=xB1C1xZZW4k",
+      "videoDurationFormatted": "02:50:02",
+      "videoDurationSeconds": 10202,
+      "estimatedMinutes": 55,
+      "arcId": "arc-4-production-readiness",
+      "domain": "Security",
+      "mainSubject": "Applying Backend Security: Everything You Need to Know to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/40-practical.md",
+      "pairedLessonId": "39-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 20 (Backend Security: Everything You Need to Know) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Security Mindset: Assumptions, Boundaries, and Defense in Depth",
+        "Injection Attacks (SQL, NoSQL, and OS Command Injection)",
+        "Password Storage: Hashing, Salting, and Slow KDFs",
+        "Session Management, Cookie Security Flags, and Stateful vs. Stateless (JWT) Auth",
+        "Layered Rate Limiting for Authentication",
+        "Authorization Vulnerabilities: Horizontal (BOLA/IDOR) & Vertical (BFLA)",
+        "Cross-Site Scripting (XSS), CSRF, and Security Misconfiguration"
+      ],
+      "engineeringProblems": [
+        "SQL Injection via String Concatenation",
+        "NoSQL Operator Injection",
+        "OS Command Injection via Shell Invocation",
+        "Credential Compromise via Plaintext, Unsalted, or Fast-Hashed Passwords",
+        "Session Hijacking, Token Theft, and JWT Revocation Gaps",
+        "Brute Force, Password Spraying, and Auth Endpoint DoS",
+        "Broken Object & Function Level Authorization (BOLA/IDOR, BFLA) and Resource Enumeration",
+        "Stored/Reflected/DOM XSS and Cross-Site Request Forgery",
+        "Security Misconfiguration (Git Secrets, Prod Debug Logs, Missing Headers)"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        8,
+        9,
+        10,
+        12,
+        16,
+        17,
+        18
+      ]
+    },
+    {
+      "id": "41-concepts",
+      "courseLessonNumber": 41,
+      "originalLessonNumber": 21,
+      "type": "concepts",
+      "title": "Backend Scaling and Performance Engineering: Part-1",
+      "originalVideoTitle": "21.1. Backend Scaling and Performance Engineering: Part-1",
+      "videoId": "z7kt_p44rjs",
+      "videoUrl": "https://www.youtube.com/watch?v=z7kt_p44rjs",
+      "videoDurationFormatted": "01:47:31",
+      "videoDurationSeconds": 6451,
+      "estimatedMinutes": 118,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Scalability & Performance",
+      "mainSubject": "Performance Metrics, Bottleneck Identification, Database Optimization, Caching Patterns, and Vertical vs Horizontal Scaling",
+      "status": "published",
+      "contentFile": "lessons/41-concepts.md",
+      "pairedLessonId": "42-practical",
+      "learningObjectives": [
+        "Define latency, throughput, and utilization as measurable backend performance metrics and explain why averages mislead compared to percentiles (P50, P90, P95, P99).",
+        "Explain the nonlinear exponential relationship between resource utilization and latency and why production systems maintain 20-40% headroom for traffic bursts.",
+        "Apply a measurement-first approach using granular timing logs, CPU profilers with flame graphs, and distributed tracing to pinpoint bottlenecks before optimizing.",
+        "Diagnose and fix common database bottlenecks: N+1 query patterns, missing or over-provisioned indexes (B-tree, composite, covering) verified with EXPLAIN ANALYZE, and connection overhead via internal vs external connection pooling.",
+        "Compare cache invalidation strategies (time-based TTL vs event-based), cache topologies (local, distributed, tiered), write/read caching patterns (cache-aside, write-through, write-behind), and cache hit ratio drivers.",
+        "Evaluate trade-offs between vertical scaling (scaling up) and horizontal scaling (scaling out), including hardware ceilings, single points of failure, geographic distribution, and distributed systems complexity."
+      ],
+      "primaryConcepts": [
+        "Latency and Percentiles (P50, P90, P95, P99)",
+        "Throughput",
+        "Utilization, Queueing, and the Latency Curve",
+        "Bottleneck Identification (Measure, Don't Guess)",
+        "Profiling and Distributed Tracing",
+        "N+1 Query Problem",
+        "Database Indexing Strategy",
+        "Database Connection Pooling (Internal vs External)",
+        "Caching Strategies, Topologies, and Hit Ratio",
+        "Vertical Scaling vs Horizontal Scaling"
+      ],
+      "engineeringProblems": [
+        "Misleading Average Latency Hiding Tail Failures",
+        "Exponential Latency Collapse Near 100% Utilization",
+        "Premature Optimization Without Measurement",
+        "N+1 Query Explosion in ORMs",
+        "Full Table Scans vs Over-Indexing Write Penalty",
+        "Database Connection Exhaustion Under Autoscaling",
+        "Cache Invalidation and Multi-Instance Cache Inconsistency",
+        "Write-Behind Cache-Database Inconsistency",
+        "Vertical Scaling Hardware Ceiling, SPOF, and Geo-Latency"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        7,
+        12,
+        13,
+        18
+      ]
+    },
+    {
+      "id": "42-practical",
+      "courseLessonNumber": 42,
+      "originalLessonNumber": 21,
+      "type": "practical",
+      "title": "Profiling Hot Paths, Eliminating N+1 Queries & Pool Tuning",
+      "originalVideoTitle": "21.1. Backend Scaling and Performance Engineering: Part-1",
+      "videoId": "z7kt_p44rjs",
+      "videoUrl": "https://www.youtube.com/watch?v=z7kt_p44rjs",
+      "videoDurationFormatted": "01:47:31",
+      "videoDurationSeconds": 6451,
+      "estimatedMinutes": 55,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Scalability & Performance",
+      "mainSubject": "Applying Backend Scaling and Performance Engineering: Part-1 to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/42-practical.md",
+      "pairedLessonId": "41-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 21 (Backend Scaling and Performance Engineering: Part-1) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Latency and Percentiles (P50, P90, P95, P99)",
+        "Throughput",
+        "Utilization, Queueing, and the Latency Curve",
+        "Bottleneck Identification (Measure, Don't Guess)",
+        "Profiling and Distributed Tracing",
+        "N+1 Query Problem",
+        "Database Indexing Strategy",
+        "Database Connection Pooling (Internal vs External)",
+        "Caching Strategies, Topologies, and Hit Ratio",
+        "Vertical Scaling vs Horizontal Scaling"
+      ],
+      "engineeringProblems": [
+        "Misleading Average Latency Hiding Tail Failures",
+        "Exponential Latency Collapse Near 100% Utilization",
+        "Premature Optimization Without Measurement",
+        "N+1 Query Explosion in ORMs",
+        "Full Table Scans vs Over-Indexing Write Penalty",
+        "Database Connection Exhaustion Under Autoscaling",
+        "Cache Invalidation and Multi-Instance Cache Inconsistency",
+        "Write-Behind Cache-Database Inconsistency",
+        "Vertical Scaling Hardware Ceiling, SPOF, and Geo-Latency"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        7,
+        12,
+        13,
+        18
+      ]
+    },
+    {
+      "id": "43-concepts",
+      "courseLessonNumber": 43,
+      "originalLessonNumber": 22,
+      "type": "concepts",
+      "title": "Backend Scaling and Performance Engineering: Part-2",
+      "originalVideoTitle": "21.2. Backend Scaling and Performance Engineering: Part-2",
+      "videoId": "sOhAopEwjH4",
+      "videoUrl": "https://www.youtube.com/watch?v=sOhAopEwjH4",
+      "videoDurationFormatted": "02:18:10",
+      "videoDurationSeconds": 8290,
+      "estimatedMinutes": 148,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Scalability & Performance",
+      "mainSubject": "Statelessness, Load Balancing, Database Scaling, CDNs, Edge Computing, Async Processing, Microservices, and Serverless",
+      "status": "published",
+      "contentFile": "lessons/43-concepts.md",
+      "pairedLessonId": "44-practical",
+      "learningObjectives": [
+        "Explain statelessness as the architectural prerequisite for horizontal scaling and externalize sessions, file uploads, and database state into shared infrastructure.",
+        "Compare load balancing algorithms (round-robin, weighted round-robin, least connections, weighted least connections, least response time, resource-based) and explain how periodic health checks remove and restore failed instances.",
+        "Evaluate database scaling patterns—read replicas (with replication lag and consistency mitigations), horizontal sharding/partitioning (shard key selection), and managed distributed databases.",
+        "Explain how CDNs overcome fiber-optic speed-of-light latency limits, offload origin traffic, support tag-based cache purging, and absorb DDoS attacks.",
+        "Distinguish edge computing from static CDN caching, identifying valid use cases (auth rejection, localization, routing) and runtime/hardware constraints (V8 isolates, no filesystem/raw TCP).",
+        "Apply asynchronous background job queues to reduce user-perceived latency for non-blocking workflows (emails, video transcoding, account deletion).",
+        "Assess monolith vs microservices trade-offs (organizational/team scaling, independent scaling, polyglot stacks vs network failures, distributed debugging, cross-DB consistency).",
+        "Compare traditional serverful/autoscaled VMs against serverless functions (pay-per-use, cold starts, Firecracker/V8 isolates, execution time limits, statelessness constraints) and apply measurement-first scaling mental models."
+      ],
+      "primaryConcepts": [
+        "Statelessness and Externalizing State",
+        "Load Balancers, Algorithms, and Health Checks",
+        "Database Read Replicas and Replication Lag",
+        "Database Sharding (Partitioning)",
+        "Content Delivery Networks (CDNs)",
+        "Edge Computing",
+        "Asynchronous Processing and Background Jobs",
+        "Monolith vs Microservices",
+        "Serverless Computing vs Serverful & Autoscaling",
+        "Performance Engineering Mental Models"
+      ],
+      "engineeringProblems": [
+        "Stateful Session and File Failures Under Horizontal Scaling",
+        "Uneven Request Load Skew with Round-Robin Load Balancing",
+        "Routing Traffic to Dead Instances",
+        "Stale Read-After-Write Due to Replication Lag",
+        "DDoS Crashes and Autoscaling Cost Explosions",
+        "High Perceived Latency on Synchronous Non-Critical Work",
+        "Premature Microservices Adoption Overhead",
+        "Capacity Planning Dilemma and Serverless Cold Starts"
+      ],
+      "dependsOnOriginalLessons": [
+        8,
+        14,
+        18,
+        20,
+        21
+      ]
+    },
+    {
+      "id": "44-practical",
+      "courseLessonNumber": 44,
+      "originalLessonNumber": 22,
+      "type": "practical",
+      "title": "Stateless Horizontal Scaling, Read Replicas & Load Leveling",
+      "originalVideoTitle": "21.2. Backend Scaling and Performance Engineering: Part-2",
+      "videoId": "sOhAopEwjH4",
+      "videoUrl": "https://www.youtube.com/watch?v=sOhAopEwjH4",
+      "videoDurationFormatted": "02:18:10",
+      "videoDurationSeconds": 8290,
+      "estimatedMinutes": 55,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Scalability & Performance",
+      "mainSubject": "Applying Backend Scaling and Performance Engineering: Part-2 to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/44-practical.md",
+      "pairedLessonId": "43-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 22 (Backend Scaling and Performance Engineering: Part-2) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Statelessness and Externalizing State",
+        "Load Balancers, Algorithms, and Health Checks",
+        "Database Read Replicas and Replication Lag",
+        "Database Sharding (Partitioning)",
+        "Content Delivery Networks (CDNs)",
+        "Edge Computing",
+        "Asynchronous Processing and Background Jobs",
+        "Monolith vs Microservices",
+        "Serverless Computing vs Serverful & Autoscaling",
+        "Performance Engineering Mental Models"
+      ],
+      "engineeringProblems": [
+        "Stateful Session and File Failures Under Horizontal Scaling",
+        "Uneven Request Load Skew with Round-Robin Load Balancing",
+        "Routing Traffic to Dead Instances",
+        "Stale Read-After-Write Due to Replication Lag",
+        "DDoS Crashes and Autoscaling Cost Explosions",
+        "High Perceived Latency on Synchronous Non-Critical Work",
+        "Premature Microservices Adoption Overhead",
+        "Capacity Planning Dilemma and Serverless Cold Starts"
+      ],
+      "dependsOnOriginalLessons": [
+        8,
+        14,
+        18,
+        20,
+        21
+      ]
+    },
+    {
+      "id": "45-concepts",
+      "courseLessonNumber": 45,
+      "originalLessonNumber": 23,
+      "type": "concepts",
+      "title": "Concurrency & Parallelism: IO Bound vs CPU Bound",
+      "originalVideoTitle": "22. Concurrency & Parallelism: IO Bound vs CPU Bound",
+      "videoId": "bs9MEYRTA30",
+      "videoUrl": "https://www.youtube.com/watch?v=bs9MEYRTA30",
+      "videoDurationFormatted": "01:28:05",
+      "videoDurationSeconds": 5285,
+      "estimatedMinutes": 98,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Concurrency & Parallelism",
+      "mainSubject": "Concurrency vs Parallelism, I/O-Bound vs CPU-Bound Workloads, Threads, Event Loops, Virtual Threads/Goroutines, Async State Machines, and Race Conditions",
+      "status": "published",
+      "contentFile": "lessons/45-concepts.md",
+      "pairedLessonId": "46-practical",
+      "learningObjectives": [
+        "Quantify the CPU waste of synchronous single-request execution during I/O waits and distinguish I/O-bound workloads from CPU-bound workloads.",
+        "Differentiate concurrency (dealing with multiple tasks by interleaving on 1+ cores) from parallelism (simultaneously executing multiple instructions across multiple CPU cores).",
+        "Explain OS-level threading: per-thread stack, instruction pointer, preemptive OS scheduling, intra-process shared heap memory, and thread overheads (memory, creation syscall, context switching).",
+        "Explain single-threaded event loops backed by OS I/O multiplexing (epoll on Linux, kqueue on macOS), callbacks, and async/await syntactic sugar, including why blocking the event loop stalls the entire server.",
+        "Describe M:N user-space virtual threads / Go goroutines scheduled by the Go runtime onto GOMAXPROCS OS threads.",
+        "Trace how async/await functions compile conceptually into state machines that yield control across await suspension points.",
+        "Diagnose race conditions (lost updates in multi-threaded shared memory and check-then-act interleaving across await points in single-threaded async/await) and compare mitigation primitives (locks/mutexes vs message-passing channels)."
+      ],
+      "primaryConcepts": [
+        "I/O-Bound vs CPU-Bound Operations",
+        "Concurrency vs Parallelism",
+        "OS Threading Model and Preemptive Scheduling",
+        "Thread Overhead (Memory, Creation, Context Switching)",
+        "Event Loop Model and OS I/O Multiplexing",
+        "Async/Await and State Machines Under the Hood",
+        "Virtual Threads and Go Goroutines",
+        "Race Conditions, Shared State, Locks, and Channels"
+      ],
+      "engineeringProblems": [
+        "Massive CPU Underutilization in Synchronous Servers",
+        "Thread-Per-Request Memory Exhaustion and Context-Switch Thrashing",
+        "Blocking the Single-Threaded Event Loop",
+        "Lost Update Race Condition in Multi-Threaded Shared Memory",
+        "Double-Withdrawal Race Condition in Single-Threaded Async/Await"
+      ],
+      "dependsOnOriginalLessons": [
+        7,
+        8,
+        12,
+        21
+      ]
+    },
+    {
+      "id": "46-practical",
+      "courseLessonNumber": 46,
+      "originalLessonNumber": 23,
+      "type": "practical",
+      "title": "Concurrency Control, Race Conditions & CPU-Bound Parsing Workers",
+      "originalVideoTitle": "22. Concurrency & Parallelism: IO Bound vs CPU Bound",
+      "videoId": "bs9MEYRTA30",
+      "videoUrl": "https://www.youtube.com/watch?v=bs9MEYRTA30",
+      "videoDurationFormatted": "01:28:05",
+      "videoDurationSeconds": 5285,
+      "estimatedMinutes": 55,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Concurrency & Parallelism",
+      "mainSubject": "Applying Concurrency & Parallelism: IO Bound vs CPU Bound to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/46-practical.md",
+      "pairedLessonId": "45-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 23 (Concurrency & Parallelism: IO Bound vs CPU Bound) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "I/O-Bound vs CPU-Bound Operations",
+        "Concurrency vs Parallelism",
+        "OS Threading Model and Preemptive Scheduling",
+        "Thread Overhead (Memory, Creation, Context Switching)",
+        "Event Loop Model and OS I/O Multiplexing",
+        "Async/Await and State Machines Under the Hood",
+        "Virtual Threads and Go Goroutines",
+        "Race Conditions, Shared State, Locks, and Channels"
+      ],
+      "engineeringProblems": [
+        "Massive CPU Underutilization in Synchronous Servers",
+        "Thread-Per-Request Memory Exhaustion and Context-Switch Thrashing",
+        "Blocking the Single-Threaded Event Loop",
+        "Lost Update Race Condition in Multi-Threaded Shared Memory",
+        "Double-Withdrawal Race Condition in Single-Threaded Async/Await"
+      ],
+      "dependsOnOriginalLessons": [
+        7,
+        8,
+        12,
+        21
+      ]
+    },
+    {
+      "id": "47-concepts",
+      "courseLessonNumber": 47,
+      "originalLessonNumber": 24,
+      "type": "concepts",
+      "title": "Object Storage - Everything You Need to Know: Part -1",
+      "originalVideoTitle": "23. Object Storage - Everything You Need to Know: Part -1",
+      "videoId": "Ie0TjKI9cDI",
+      "videoUrl": "https://www.youtube.com/watch?v=Ie0TjKI9cDI",
+      "videoDurationFormatted": "01:29:28",
+      "videoDurationSeconds": 5368,
+      "estimatedMinutes": 99,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Object Storage & File Management",
+      "mainSubject": "Object Storage Fundamentals, Internals (Data & Metadata Planes, Erasure Coding, Conditional Writes), Key Design, Streaming vs Buffering, and Pre-Signed Upload Flows",
+      "status": "published",
+      "contentFile": "lessons/47-concepts.md",
+      "pairedLessonId": "48-practical",
+      "learningObjectives": [
+        "Identify the six production failure modes of storing user-uploaded files on local server disks (OOM on large files, ephemeral container disks, broken horizontal scaling, fixed vertical disk limits, single-disk durability loss, slow download worker tie-up, and lack of DB/filesystem transactions).",
+        "Compare block storage, file storage (POSIX semantics), and object storage (PUT/GET/DELETE/LIST over HTTP) and explain why sacrificing mutability and hierarchy enables planet-scale horizontal storage.",
+        "Explain the internal anatomy of an object (key, value bytes, system/user metadata, bucket), why folders are an illusion built from prefix+delimiter string grouping, and apply the three key-design rules (never use user filenames, high-entropy prefixes early, encode tenant/user ownership).",
+        "Describe the dual-plane architecture of object storage: data plane (Reed-Solomon erasure coding vs 3x replication, 11 nines durability vs backups/versioning) and metadata plane (distributed sorted B-tree index, avoiding LIST in request paths, strong read-after-write consistency since Dec 2020).",
+        "Use S3 conditional writes (If-None-Match: * and If-Match: <ETag>) to prevent silent overwrites and build compare-and-swap / distributed lock primitives.",
+        "Compare server-proxied uploads (buffering OOM trap vs streaming and proxy/LB/serverless ceilings) against direct-to-bucket pre-signed PUT URLs and pre-signed POST policies enforcing size, Content-Type, and key prefix.",
+        "Implement the two-phase upload flow (pending DB row -> direct upload -> completion endpoint + HEAD Object verification -> ready) with 24-hour lifecycle/background cleanup and proper bucket CORS configuration."
+      ],
+      "primaryConcepts": [
+        "Why Local File Storage Breaks in Production",
+        "Block vs File vs Object Storage",
+        "Object Anatomy and the Folder Illusion",
+        "Object Key Design Rules",
+        "Data Plane, Erasure Coding, and 11 Nines Durability",
+        "Metadata Plane and Strong Read-After-Write Consistency",
+        "Conditional Writes (If-None-Match and If-Match)",
+        "Server-Proxied Uploads: Buffering Trap vs Streaming",
+        "Pre-Signed PUT URLs vs Pre-Signed POST Policies",
+        "Two-Phase Upload Flow, Orphan Cleanup, and Bucket CORS"
+      ],
+      "engineeringProblems": [
+        "Container OOM Kill and Total Data Loss on Large Local Uploads",
+        "Broken Multi-Instance File Retrieval (1/N Hit Rate)",
+        "No Cross-System Transaction Between Database and File Storage",
+        "Silent Overwrites, Path Traversal, and Hot Partitions from Bad Keys",
+        "Storage Abuse via Unbounded Pre-Signed PUT URLs",
+        "Abandoned Direct Uploads Drifting DB and Bucket State",
+        "Browser Direct Uploads Failing While curl/Postman Succeed"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        14,
+        22,
+        23
+      ]
+    },
+    {
+      "id": "48-practical",
+      "courseLessonNumber": 48,
+      "originalLessonNumber": 24,
+      "type": "practical",
+      "title": "Direct-to-S3 Pre-Signed Uploads & Two-Phase Verification",
+      "originalVideoTitle": "23. Object Storage - Everything You Need to Know: Part -1",
+      "videoId": "Ie0TjKI9cDI",
+      "videoUrl": "https://www.youtube.com/watch?v=Ie0TjKI9cDI",
+      "videoDurationFormatted": "01:29:28",
+      "videoDurationSeconds": 5368,
+      "estimatedMinutes": 55,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Object Storage & File Management",
+      "mainSubject": "Applying Object Storage - Everything You Need to Know: Part -1 to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/48-practical.md",
+      "pairedLessonId": "47-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 24 (Object Storage - Everything You Need to Know: Part -1) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Why Local File Storage Breaks in Production",
+        "Block vs File vs Object Storage",
+        "Object Anatomy and the Folder Illusion",
+        "Object Key Design Rules",
+        "Data Plane, Erasure Coding, and 11 Nines Durability",
+        "Metadata Plane and Strong Read-After-Write Consistency",
+        "Conditional Writes (If-None-Match and If-Match)",
+        "Server-Proxied Uploads: Buffering Trap vs Streaming",
+        "Pre-Signed PUT URLs vs Pre-Signed POST Policies",
+        "Two-Phase Upload Flow, Orphan Cleanup, and Bucket CORS"
+      ],
+      "engineeringProblems": [
+        "Container OOM Kill and Total Data Loss on Large Local Uploads",
+        "Broken Multi-Instance File Retrieval (1/N Hit Rate)",
+        "No Cross-System Transaction Between Database and File Storage",
+        "Silent Overwrites, Path Traversal, and Hot Partitions from Bad Keys",
+        "Storage Abuse via Unbounded Pre-Signed PUT URLs",
+        "Abandoned Direct Uploads Drifting DB and Bucket State",
+        "Browser Direct Uploads Failing While curl/Postman Succeed"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        14,
+        22,
+        23
+      ]
+    },
+    {
+      "id": "49-concepts",
+      "courseLessonNumber": 49,
+      "originalLessonNumber": 25,
+      "type": "concepts",
+      "title": "Object Storage - Everything You Need to Know: Part - 2",
+      "originalVideoTitle": "24. Object Storage - Everything You Need to Know: Part - 2",
+      "videoId": "iWrVCxexUWY",
+      "videoUrl": "https://www.youtube.com/watch?v=iWrVCxexUWY",
+      "videoDurationFormatted": "00:49:37",
+      "videoDurationSeconds": 2977,
+      "estimatedMinutes": 60,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Object Storage & File Management",
+      "mainSubject": "Multipart & Resumable Uploads, ETag/Integrity Traps, Download & CDN Patterns, HTTP Range Requests, HLS/DASH Streaming, and Cost Model",
+      "status": "published",
+      "contentFile": "lessons/49-concepts.md",
+      "pairedLessonId": "50-practical",
+      "learningObjectives": [
+        "Explain the four reasons single-PUT uploads fail for large files (5GB API hard limit, all-or-nothing network failure, single-TCP congestion-window throughput cap, and poor progress/pause UX).",
+        "Implement the three-step multipart upload protocol (CreateMultipartUpload, parallel UploadPart returning per-part ETags, CompleteMultipartUpload metadata assembly) plus AbortMultipartUpload lifecycle rules.",
+        "Calculate dynamic part sizes respecting the 10,000-part hard cap and retry granularity sweet spot (16-64MB) and avoid the multipart ETag MD5 trap using CRC32C/SHA-256 checksums.",
+        "Combine pre-signed URLs with multipart uploads in a production browser-to-bucket architecture (batched signing, 4-6 parallel PUTs, lazy File.slice(), exposed ETag CORS header, and ListParts resumability).",
+        "Architect scalable downloads without proxying through backend servers, comparing public/CDN-fronted private buckets (with content-addressed keys) against pre-signed GET URLs, fixed-window expiry, and CDN signed URLs/cookies.",
+        "Use HTTP Range requests (206 Partial Content, Content-Range, 416 Range Not Satisfiable) for video seeking, resumable downloads, parallel downloads, and partial header inspection.",
+        "Explain segmented adaptive-bitrate streaming (HLS/DASH manifests + transcoded segments stored as ordinary objects) and evaluate the three object storage cost dimensions (storage, operations, egress)."
+      ],
+      "primaryConcepts": [
+        "Why Single PUT Fails for Large Files",
+        "Multipart Upload Protocol (3 Calls + Abort)",
+        "Part Sizing, 10,000-Part Cap, and Retry Granularity",
+        "Multipart ETag Trap and End-to-End Checksums",
+        "Abandoned Multipart Uploads and Lifecycle Cleanup",
+        "Pre-Signed Multipart & Resumable Upload Architecture",
+        "Download Patterns and Pre-Signed GET Cache Busting",
+        "HTTP Range Requests (206, Content-Range, 416)",
+        "Segmented Adaptive Bitrate Streaming (HLS & DASH)",
+        "Object Storage Cost Model (Storage, Operations, Egress)"
+      ],
+      "engineeringProblems": [
+        "5GB Single-PUT Limit and Fragile Large Uploads",
+        "Upload Failure at Part 10,001 from Hardcoded 5MB Part Size",
+        "Broken Integrity Checks Using Multipart ETags",
+        "Invisible Storage Bill Leaks from Abandoned Multipart Uploads",
+        "0% CDN Cache Hit Rate Caused by Per-Request Pre-Signed GET URLs",
+        "Browser Unable to Complete Multipart Upload Without Exposed ETag CORS Header"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        14,
+        22,
+        24
+      ]
+    },
+    {
+      "id": "50-practical",
+      "courseLessonNumber": 50,
+      "originalLessonNumber": 25,
+      "type": "practical",
+      "title": "Resumable Multipart Uploads, Lifecycle Cleanup & Range 206 Previews",
+      "originalVideoTitle": "24. Object Storage - Everything You Need to Know: Part - 2",
+      "videoId": "iWrVCxexUWY",
+      "videoUrl": "https://www.youtube.com/watch?v=iWrVCxexUWY",
+      "videoDurationFormatted": "00:49:37",
+      "videoDurationSeconds": 2977,
+      "estimatedMinutes": 55,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Object Storage & File Management",
+      "mainSubject": "Applying Object Storage - Everything You Need to Know: Part - 2 to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/50-practical.md",
+      "pairedLessonId": "49-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 25 (Object Storage - Everything You Need to Know: Part - 2) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Why Single PUT Fails for Large Files",
+        "Multipart Upload Protocol (3 Calls + Abort)",
+        "Part Sizing, 10,000-Part Cap, and Retry Granularity",
+        "Multipart ETag Trap and End-to-End Checksums",
+        "Abandoned Multipart Uploads and Lifecycle Cleanup",
+        "Pre-Signed Multipart & Resumable Upload Architecture",
+        "Download Patterns and Pre-Signed GET Cache Busting",
+        "HTTP Range Requests (206, Content-Range, 416)",
+        "Segmented Adaptive Bitrate Streaming (HLS & DASH)",
+        "Object Storage Cost Model (Storage, Operations, Egress)"
+      ],
+      "engineeringProblems": [
+        "5GB Single-PUT Limit and Fragile Large Uploads",
+        "Upload Failure at Part 10,001 from Hardcoded 5MB Part Size",
+        "Broken Integrity Checks Using Multipart ETags",
+        "Invisible Storage Bill Leaks from Abandoned Multipart Uploads",
+        "0% CDN Cache Hit Rate Caused by Per-Request Pre-Signed GET URLs",
+        "Browser Unable to Complete Multipart Upload Without Exposed ETag CORS Header"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        14,
+        22,
+        24
+      ]
+    },
+    {
+      "id": "51-concepts",
+      "courseLessonNumber": 51,
+      "originalLessonNumber": 26,
+      "type": "concepts",
+      "title": "Real-Time Backends",
+      "originalVideoTitle": "25. Real-Time Backends",
+      "videoId": "wUQryt697cs",
+      "videoUrl": "https://www.youtube.com/watch?v=wUQryt697cs",
+      "videoDurationFormatted": "00:51:53",
+      "videoDurationSeconds": 3113,
+      "estimatedMinutes": 62,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Real-Time Systems",
+      "mainSubject": "Real-time server-to-client communication protocols, single-node connection limits, and multi-instance pub/sub scaling",
+      "status": "published",
+      "contentFile": "lessons/51-concepts.md",
+      "pairedLessonId": "52-practical",
+      "learningObjectives": [
+        "Explain why standard HTTP request-response requires client initiation and analyze the latency, server load, and mobile battery costs of short polling.",
+        "Compare long polling, Server-Sent Events (SSE), and WebSockets in terms of directionality, wire format, reconnection behavior, and appropriate architectural fit.",
+        "Trace the WebSocket HTTP 101 upgrade handshake, binary frame layout, client-to-server payload masking, and ping/pong heartbeat mechanism.",
+        "Diagnose the three single-machine connection ceilings: OS file descriptor limits (ulimit -n), client ephemeral port exhaustion across TCP 4-tuples, and per-connection heap/kernel memory.",
+        "Design multi-instance real-time delivery using pub/sub, distinguish at-most-once from at-least-once delivery, and handle catch-up replay, large fan-out, and reconnect storms."
+      ],
+      "primaryConcepts": [
+        "Short Polling and Cost Scaling",
+        "Long Polling (RFC 6202)",
+        "Server-Sent Events (SSE)",
+        "WebSockets Protocol (Handshake, Frames, Masking, Heartbeats)",
+        "Single-Machine Connection Limits",
+        "Multi-Instance Real-Time Scaling with Pub/Sub"
+      ],
+      "engineeringProblems": [
+        "Wasted Compute and Latency Trade-Off in Short Polling",
+        "Reconnect Window Gap in Long Polling",
+        "Half-Open Dead TCP Connections",
+        "OS File Descriptor Exhaustion (EMFILE / Too Many Open Files)",
+        "Client-Side Ephemeral Port Exhaustion During Load Testing",
+        "Stateful Persistent Connections Breaking Multi-Instance Delivery",
+        "Missed Events During Deployments or Client Disconnects",
+        "Large-Room Fan-Out Latency and Reconnect Storms"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        10,
+        13,
+        21,
+        23
+      ]
+    },
+    {
+      "id": "52-practical",
+      "courseLessonNumber": 52,
+      "originalLessonNumber": 26,
+      "type": "practical",
+      "title": "Live SSE Document Ingestion Progress & Redis Pub/Sub Fan-Out",
+      "originalVideoTitle": "25. Real-Time Backends",
+      "videoId": "wUQryt697cs",
+      "videoUrl": "https://www.youtube.com/watch?v=wUQryt697cs",
+      "videoDurationFormatted": "00:51:53",
+      "videoDurationSeconds": 3113,
+      "estimatedMinutes": 55,
+      "arcId": "arc-5-scale-concurrency-storage-realtime",
+      "domain": "Real-Time Systems",
+      "mainSubject": "Applying Real-Time Backends to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/52-practical.md",
+      "pairedLessonId": "51-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 26 (Real-Time Backends) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Short Polling and Cost Scaling",
+        "Long Polling (RFC 6202)",
+        "Server-Sent Events (SSE)",
+        "WebSockets Protocol (Handshake, Frames, Masking, Heartbeats)",
+        "Single-Machine Connection Limits",
+        "Multi-Instance Real-Time Scaling with Pub/Sub"
+      ],
+      "engineeringProblems": [
+        "Wasted Compute and Latency Trade-Off in Short Polling",
+        "Reconnect Window Gap in Long Polling",
+        "Half-Open Dead TCP Connections",
+        "OS File Descriptor Exhaustion (EMFILE / Too Many Open Files)",
+        "Client-Side Ephemeral Port Exhaustion During Load Testing",
+        "Stateful Persistent Connections Breaking Multi-Instance Delivery",
+        "Missed Events During Deployments or Client Disconnects",
+        "Large-Room Fan-Out Latency and Reconnect Storms"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        10,
+        13,
+        21,
+        23
+      ]
+    },
+    {
+      "id": "53-concepts",
+      "courseLessonNumber": 53,
+      "originalLessonNumber": 27,
+      "type": "concepts",
+      "title": "Testing for Backend Engineers: mocks, TDD and coverage",
+      "originalVideoTitle": "26. Testing for Backend Engineers: mocks, TDD and coverage",
+      "videoId": "HgVrfHX92y4",
+      "videoUrl": "https://www.youtube.com/watch?v=HgVrfHX92y4",
+      "videoDurationFormatted": "01:24:32",
+      "videoDurationSeconds": 5072,
+      "estimatedMinutes": 95,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "Testing & Quality Assurance",
+      "mainSubject": "Backend testing fundamentals, test doubles, hermetic testing, TDD, flaky tests, coverage, mutation testing, and code quality tooling",
+      "status": "published",
+      "contentFile": "lessons/53-concepts.md",
+      "pairedLessonId": "54-practical",
+      "learningObjectives": [
+        "Explain what an automated test, test runner, and assertion actually do under the hood, and why catching regressions is the primary value of a backend test suite.",
+        "Differentiate unit, integration, and end-to-end tests as well as the practical small/medium/large process-boundary mental model.",
+        "Select among the five test doubles (dummy, stub, spy, mock, fake), prefer state verification over brittle interaction verification, and apply 'do not mock what you do not own'.",
+        "Design testable backend code using dependency injection and Functional Core / Imperative Shell, and build hermetic tests for databases (Testcontainers, transactions, template DBs), HTTP calls, and time.",
+        "Apply the Red-Green-Refactor TDD loop appropriately, diagnose and quarantine flaky tests, interpret line vs branch coverage critically, and use mutation testing, complexity metrics, linters, formatters, and static analysis."
+      ],
+      "primaryConcepts": [
+        "Tests, Test Runners, Assertions, and Regressions",
+        "Test Scope: Unit, Integration, E2E vs Small/Medium/Large",
+        "Test Doubles and State vs Interaction Verification",
+        "Dependency Injection and Functional Core / Imperative Shell",
+        "Hermetic Testing of Databases, Network, and Time",
+        "Test-Driven Development (Red-Green-Refactor)",
+        "Flaky Tests, Coverage, Mutation Testing, and Code Quality Tooling"
+      ],
+      "engineeringProblems": [
+        "False Confidence from Bad or Assertion-Free Tests",
+        "Brittle Change-Detector Tests",
+        "Mocking Unowned Third-Party APIs",
+        "In-Memory Database Fakes Hiding Real SQL Bugs",
+        "Flaky Tests Eroding Team Trust in CI",
+        "Hard-to-Test Code with Hidden Dependencies"
+      ],
+      "dependsOnOriginalLessons": [
+        26,
+        12,
+        10
+      ]
+    },
+    {
+      "id": "54-practical",
+      "courseLessonNumber": 54,
+      "originalLessonNumber": 27,
+      "type": "practical",
+      "title": "Unit, Integration & E2E Testing Strategy for DocuFlow",
+      "originalVideoTitle": "26. Testing for Backend Engineers: mocks, TDD and coverage",
+      "videoId": "HgVrfHX92y4",
+      "videoUrl": "https://www.youtube.com/watch?v=HgVrfHX92y4",
+      "videoDurationFormatted": "01:24:32",
+      "videoDurationSeconds": 5072,
+      "estimatedMinutes": 55,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "Testing & Quality Assurance",
+      "mainSubject": "Applying Testing for Backend Engineers: mocks, TDD and coverage to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/54-practical.md",
+      "pairedLessonId": "53-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 27 (Testing for Backend Engineers: mocks, TDD and coverage) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Tests, Test Runners, Assertions, and Regressions",
+        "Test Scope: Unit, Integration, E2E vs Small/Medium/Large",
+        "Test Doubles and State vs Interaction Verification",
+        "Dependency Injection and Functional Core / Imperative Shell",
+        "Hermetic Testing of Databases, Network, and Time",
+        "Test-Driven Development (Red-Green-Refactor)",
+        "Flaky Tests, Coverage, Mutation Testing, and Code Quality Tooling"
+      ],
+      "engineeringProblems": [
+        "False Confidence from Bad or Assertion-Free Tests",
+        "Brittle Change-Detector Tests",
+        "Mocking Unowned Third-Party APIs",
+        "In-Memory Database Fakes Hiding Real SQL Bugs",
+        "Flaky Tests Eroding Team Trust in CI",
+        "Hard-to-Test Code with Hidden Dependencies"
+      ],
+      "dependsOnOriginalLessons": [
+        26,
+        12,
+        10
+      ]
+    },
+    {
+      "id": "55-concepts",
+      "courseLessonNumber": 55,
+      "originalLessonNumber": 28,
+      "type": "concepts",
+      "title": "The Twelve-Factor App",
+      "originalVideoTitle": "27. The Twelve-Factor App",
+      "videoId": "2_fcv3-XfN4",
+      "videoUrl": "https://www.youtube.com/watch?v=2_fcv3-XfN4",
+      "videoDurationFormatted": "01:33:18",
+      "videoDurationSeconds": 5598,
+      "estimatedMinutes": 103,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "Production Architecture & Standards",
+      "mainSubject": "The Twelve-Factor App contract between backend applications and deployment platforms, historical origins, and 2024–2026 modernization",
+      "status": "published",
+      "contentFile": "lessons/55-concepts.md",
+      "pairedLessonId": "56-practical",
+      "learningObjectives": [
+        "Explain the Twelve-Factor App as an application-to-platform contract designed to prevent snowflake servers and software erosion.",
+        "Apply Factors I–VI (Codebase, Dependencies, Config, Backing Services, Build/Release/Run, Stateless Processes) and articulate modern refinements such as lock files, containers, secret managers, and WebSocket state exceptions.",
+        "Apply Factors VII–XII (Port Binding, Concurrency, Disposability, Dev/Prod Parity, Logs as Event Streams, Admin Processes) and evaluate how serverless, Kubernetes orchestrators, managed cloud services, and full observability extend them.",
+        "Audit an existing backend codebase against the Twelve-Factor rules using concrete litmus tests (open-source credential test, zero-code backing-service swap, safe process termination)."
+      ],
+      "primaryConcepts": [
+        "Twelve-Factor App as Application-Platform Contract",
+        "Factor I (Codebase) & Factor II (Dependencies)",
+        "Factor III (Config) & Factor IV (Backing Services)",
+        "Factor V (Build, Release, Run) & Factor VI (Processes)",
+        "Factor VII (Port Binding) & Factor VIII (Concurrency)",
+        "Factor IX (Disposability) & Factor X (Dev/Prod Parity)",
+        "Factor XI (Logs) & Factor XII (Admin Processes)"
+      ],
+      "engineeringProblems": [
+        "Snowflake Servers and Software Erosion",
+        "Implicit Host Dependency Leakage",
+        "Credential Leakage via Committed Config or Inherited Env Vars",
+        "Production Drift from SSH Hot-Patching and Ad-Hoc Admin Queries",
+        "Sticky Sessions Defeating Horizontal Scaling",
+        "Coupled Web and Worker Scaling Waste",
+        "ORM Dialect Subtle Bugs from Dev/Prod Database Mismatch"
+      ],
+      "dependsOnOriginalLessons": [
+        17,
+        18,
+        19,
+        21,
+        26
+      ]
+    },
+    {
+      "id": "56-practical",
+      "courseLessonNumber": 56,
+      "originalLessonNumber": 28,
+      "type": "practical",
+      "title": "Auditing DocuFlow Against the Twelve-Factor App",
+      "originalVideoTitle": "27. The Twelve-Factor App",
+      "videoId": "2_fcv3-XfN4",
+      "videoUrl": "https://www.youtube.com/watch?v=2_fcv3-XfN4",
+      "videoDurationFormatted": "01:33:18",
+      "videoDurationSeconds": 5598,
+      "estimatedMinutes": 55,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "Production Architecture & Standards",
+      "mainSubject": "Applying The Twelve-Factor App to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/56-practical.md",
+      "pairedLessonId": "55-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 28 (The Twelve-Factor App) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Twelve-Factor App as Application-Platform Contract",
+        "Factor I (Codebase) & Factor II (Dependencies)",
+        "Factor III (Config) & Factor IV (Backing Services)",
+        "Factor V (Build, Release, Run) & Factor VI (Processes)",
+        "Factor VII (Port Binding) & Factor VIII (Concurrency)",
+        "Factor IX (Disposability) & Factor X (Dev/Prod Parity)",
+        "Factor XI (Logs) & Factor XII (Admin Processes)"
+      ],
+      "engineeringProblems": [
+        "Snowflake Servers and Software Erosion",
+        "Implicit Host Dependency Leakage",
+        "Credential Leakage via Committed Config or Inherited Env Vars",
+        "Production Drift from SSH Hot-Patching and Ad-Hoc Admin Queries",
+        "Sticky Sessions Defeating Horizontal Scaling",
+        "Coupled Web and Worker Scaling Waste",
+        "ORM Dialect Subtle Bugs from Dev/Prod Database Mismatch"
+      ],
+      "dependsOnOriginalLessons": [
+        17,
+        18,
+        19,
+        21,
+        26
+      ]
+    },
+    {
+      "id": "57-concepts",
+      "courseLessonNumber": 57,
+      "originalLessonNumber": 29,
+      "type": "concepts",
+      "title": "OpenAPI: The universal contract between clients and servers",
+      "originalVideoTitle": "28. OpenAPI: The universal contract between clients and servers",
+      "videoId": "CwKsU84jIWs",
+      "videoUrl": "https://www.youtube.com/watch?v=CwKsU84jIWs",
+      "videoDurationFormatted": "00:43:55",
+      "videoDurationSeconds": 2635,
+      "estimatedMinutes": 54,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "API Contracts",
+      "mainSubject": "OpenAPI Specification (OAS), contract-first vs code-first API workflows, code generation, mocking, and contract verification",
+      "status": "published",
+      "contentFile": "lessons/57-concepts.md",
+      "pairedLessonId": "58-practical",
+      "learningObjectives": [
+        "Explain why API contract drift happens across network boundaries where compiler type checks stop, and how OpenAPI provides a machine-readable remote signature.",
+        "Distinguish OpenAPI Specification (OAS), OpenAPI Description (OAD), OpenAPI Initiative (OAI), and Swagger, and trace the evolution from Swagger 1.0/2.0 to OpenAPI 3.1/3.2.",
+        "Author and read the core structure of an OpenAPI 3.1 document: openapi, info, servers, paths, operations, parameters (path/query/header/cookie), requestBody media types, responses, schemas, and security.",
+        "Compare code-first (annotations, FastAPI, ts-rest + Zod) and design-first workflows, and build a 5-stage design-first pipeline: lint (Spectral), mock (Prism), client codegen (openapi-typescript/openapi-fetch), server codegen (oapi-codegen), docs (Swagger UI/Redoc/Scalar), and contract testing (Schemathesis)."
+      ],
+      "primaryConcepts": [
+        "API Contract Drift Across the Network Boundary",
+        "OpenAPI Specification (OAS) Overview and Ecosystem",
+        "OpenAPI Document Anatomy",
+        "Code-First vs Design-First (Contract-First) Workflows",
+        "End-to-End Design-First Pipeline"
+      ],
+      "engineeringProblems": [
+        "Out-of-Sync Documentation and Runtime API Breakages",
+        "Frontend-Backend Blocking Dependencies",
+        "Maintaining Multi-Language Client SDKs and Docs",
+        "Server Implementation Drifting from Its Spec"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        26
+      ]
+    },
+    {
+      "id": "58-practical",
+      "courseLessonNumber": 58,
+      "originalLessonNumber": 29,
+      "type": "practical",
+      "title": "OpenAPI Contract-First Specification & Typed Client Generation",
+      "originalVideoTitle": "28. OpenAPI: The universal contract between clients and servers",
+      "videoId": "CwKsU84jIWs",
+      "videoUrl": "https://www.youtube.com/watch?v=CwKsU84jIWs",
+      "videoDurationFormatted": "00:43:55",
+      "videoDurationSeconds": 2635,
+      "estimatedMinutes": 55,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "API Contracts",
+      "mainSubject": "Applying OpenAPI: The universal contract between clients and servers to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/58-practical.md",
+      "pairedLessonId": "57-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 29 (OpenAPI: The universal contract between clients and servers) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "API Contract Drift Across the Network Boundary",
+        "OpenAPI Specification (OAS) Overview and Ecosystem",
+        "OpenAPI Document Anatomy",
+        "Code-First vs Design-First (Contract-First) Workflows",
+        "End-to-End Design-First Pipeline"
+      ],
+      "engineeringProblems": [
+        "Out-of-Sync Documentation and Runtime API Breakages",
+        "Frontend-Backend Blocking Dependencies",
+        "Maintaining Multi-Language Client SDKs and Docs",
+        "Server Implementation Drifting from Its Spec"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        6,
+        26
+      ]
+    },
+    {
+      "id": "59-concepts",
+      "courseLessonNumber": 59,
+      "originalLessonNumber": 30,
+      "type": "concepts",
+      "title": "Webhooks: how the server calls you",
+      "originalVideoTitle": "29. Webhooks: how the server calls you",
+      "videoId": "eWM0CVReP04",
+      "videoUrl": "https://www.youtube.com/watch?v=eWM0CVReP04",
+      "videoDurationFormatted": "00:56:06",
+      "videoDurationSeconds": 3366,
+      "estimatedMinutes": 66,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "Event Delivery & Integrations",
+      "mainSubject": "Service-to-service event delivery with webhooks: receiving securely, idempotency, retries, building a webhook sender with the outbox pattern, and event-log syncing",
+      "status": "published",
+      "contentFile": "lessons/59-concepts.md",
+      "pairedLessonId": "60-practical",
+      "learningObjectives": [
+        "Explain why server-to-server webhooks are needed instead of relying on browser callbacks or polling external APIs.",
+        "Implement a secure, resilient webhook receiver: per-provider endpoints, raw-body HMAC verification, constant-time comparison, timestamp replay protection, thin ACK-then-queue handlers, and transactional delivery-ID idempotency.",
+        "Mitigate webhook-specific security threats including spoofed payloads, replay attacks, timing attacks, DDoS via unverified registration (handshakes), and provider-side SSRF.",
+        "Build a production-grade webhook sender using the transactional outbox pattern, Standard Webhooks signing, per-endpoint queues, exponential backoff with jitter, Retry-After handling, and DNS-resolved SSRF guards.",
+        "Recognize when raw webhooks are the wrong tool for data synchronization and combine an ordered `/events` log with webhook notifications instead."
+      ],
+      "primaryConcepts": [
+        "Webhooks as Reverse HTTP POST Callbacks",
+        "Webhook Delivery Anatomy, Timeouts, Handshakes, and Local Tunnels",
+        "Webhook Security: HMAC, Raw-Body Verification, Replay & Timing Defenses",
+        "At-Least-Once Delivery, Idempotency, and Out-of-Order Events",
+        "Thin Receivers, Retries, and Building a Webhook Sender (Outbox Pattern)",
+        "Webhooks for Notifications vs Ordered Event Logs for Syncing"
+      ],
+      "engineeringProblems": [
+        "Unreliable & Insecure Browser Payment Confirmation",
+        "Raw-Body JSON Re-Serialization Breaking HMAC Verification",
+        "Replay Attacks and Signature Timing Side Channels",
+        "Provider-Side SSRF via Malicious Webhook URLs",
+        "Duplicate & Out-of-Order Deliveries Corrupting State",
+        "Timeout-Induced Retry Storms on Slow Receivers",
+        "Dual-Write Inconsistency When Sending Webhooks Inline"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        12,
+        14,
+        20,
+        26
+      ]
+    },
+    {
+      "id": "60-practical",
+      "courseLessonNumber": 60,
+      "originalLessonNumber": 30,
+      "type": "practical",
+      "title": "Outbound Customer Webhooks with HMAC Signing, Retries & DLQ",
+      "originalVideoTitle": "29. Webhooks: how the server calls you",
+      "videoId": "eWM0CVReP04",
+      "videoUrl": "https://www.youtube.com/watch?v=eWM0CVReP04",
+      "videoDurationFormatted": "00:56:06",
+      "videoDurationSeconds": 3366,
+      "estimatedMinutes": 55,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "Event Delivery & Integrations",
+      "mainSubject": "Applying Webhooks: how the server calls you to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/60-practical.md",
+      "pairedLessonId": "59-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 30 (Webhooks: how the server calls you) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "Webhooks as Reverse HTTP POST Callbacks",
+        "Webhook Delivery Anatomy, Timeouts, Handshakes, and Local Tunnels",
+        "Webhook Security: HMAC, Raw-Body Verification, Replay & Timing Defenses",
+        "At-Least-Once Delivery, Idempotency, and Out-of-Order Events",
+        "Thin Receivers, Retries, and Building a Webhook Sender (Outbox Pattern)",
+        "Webhooks for Notifications vs Ordered Event Logs for Syncing"
+      ],
+      "engineeringProblems": [
+        "Unreliable & Insecure Browser Payment Confirmation",
+        "Raw-Body JSON Re-Serialization Breaking HMAC Verification",
+        "Replay Attacks and Signature Timing Side Channels",
+        "Provider-Side SSRF via Malicious Webhook URLs",
+        "Duplicate & Out-of-Order Deliveries Corrupting State",
+        "Timeout-Induced Retry Storms on Slow Receivers",
+        "Dual-Write Inconsistency When Sending Webhooks Inline"
+      ],
+      "dependsOnOriginalLessons": [
+        5,
+        12,
+        14,
+        20,
+        26
+      ]
+    },
+    {
+      "id": "61-concepts",
+      "courseLessonNumber": 61,
+      "originalLessonNumber": 31,
+      "type": "concepts",
+      "title": "DevOps for backend engineers",
+      "originalVideoTitle": "30. DevOps for backend engineers",
+      "videoId": "_E8X5RIJfQ4",
+      "videoUrl": "https://www.youtube.com/watch?v=_E8X5RIJfQ4",
+      "videoDurationFormatted": "01:48:25",
+      "videoDurationSeconds": 6505,
+      "estimatedMinutes": 118,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "DevOps & Deployment",
+      "mainSubject": "End-to-end DevOps mental model for backend engineers: DORA, CI/CD, Linux containers, OCI, Kubernetes, deployment strategies, GitOps, IaC, SRE operations, and supply chain security",
+      "status": "published",
+      "contentFile": "lessons/61-concepts.md",
+      "pairedLessonId": "62-practical",
+      "learningObjectives": [
+        "Explain why DevOps exists, how the four DORA metrics prove deployment speed and stability reinforce each other, and why trunk-based development with feature flags outperforms GitFlow for backend services.",
+        "Design reproducible CI/CD pipelines (GitHub Actions workflows, jobs, runners, OIDC short-lived cloud auth, commit-hash artifact stamping) and distinguish continuous delivery from continuous deployment.",
+        "Explain how Linux containers actually work under the hood (namespaces via clone/unshare/setns, cgroups resource limits, OverlayFS layers), write cache-efficient multi-stage Dockerfiles, and trace OCI registries and containerd/runC runtimes.",
+        "Navigate the hosting ladder from single-node systemd + Caddy/Nginx + ACME/Let's Encrypt TLS to multi-host Kamal deployments to Kubernetes (control plane, pods, ReplicaSets, Deployments, Services, Ingress/Gateway API, probes, HPA) and GitOps (Argo CD / Flux).",
+        "Apply safe rollout strategies (rolling, blue-green, canary, progressive delivery), manage infrastructure declaratively with Terraform (remote locked state, drift detection), operate with SLIs/SLOs/SLAs/error budgets, on-call, blameless postmortems, chaos engineering, and supply-chain pinning/scanning."
+      ],
+      "primaryConcepts": [
+        "DevOps Origins & the Four DORA Metrics",
+        "Continuous Integration, Trunk-Based Development, and Pipelines",
+        "Linux Containers from First Principles & OCI Images",
+        "Hosting Ladder: Single Machine, Kamal, and Kubernetes",
+        "Deployment Strategies, GitOps, and Infrastructure as Code",
+        "Reliability Operations (SLIs/SLOs/SLAs, Incidents, Postmortems, Chaos) & Supply Chain"
+      ],
+      "engineeringProblems": [
+        "Dev-vs-Ops Incentive Conflict and Big-Batch Release Risk",
+        "Static Long-Lived Cloud Secrets in CI",
+        "Environment Drift Between Laptop and Production Host",
+        "Recreate Deployment Downtime & Rolling Version Skew",
+        "Terraform State Loss, Concurrent Overwrites, and Manual Drift",
+        "Blame Culture Preventing Root-Cause System Fixes"
+      ],
+      "dependsOnOriginalLessons": [
+        18,
+        21,
+        27,
+        28
+      ]
+    },
+    {
+      "id": "62-practical",
+      "courseLessonNumber": 62,
+      "originalLessonNumber": 31,
+      "type": "practical",
+      "title": "Containerizing DocuFlow, CI/CD Pipelines & Production Operations",
+      "originalVideoTitle": "30. DevOps for backend engineers",
+      "videoId": "_E8X5RIJfQ4",
+      "videoUrl": "https://www.youtube.com/watch?v=_E8X5RIJfQ4",
+      "videoDurationFormatted": "01:48:25",
+      "videoDurationSeconds": 6505,
+      "estimatedMinutes": 55,
+      "arcId": "arc-6-engineering-excellence-devops",
+      "domain": "DevOps & Deployment",
+      "mainSubject": "Applying DevOps for backend engineers to DocuFlow (NestJS + TypeScript)",
+      "status": "published",
+      "contentFile": "lessons/62-practical.md",
+      "pairedLessonId": "61-concepts",
+      "learningObjectives": [
+        "Apply the concepts from Original Lesson 31 (DevOps for backend engineers) directly inside your evolving DocuFlow NestJS backend."
+      ],
+      "primaryConcepts": [
+        "DevOps Origins & the Four DORA Metrics",
+        "Continuous Integration, Trunk-Based Development, and Pipelines",
+        "Linux Containers from First Principles & OCI Images",
+        "Hosting Ladder: Single Machine, Kamal, and Kubernetes",
+        "Deployment Strategies, GitOps, and Infrastructure as Code",
+        "Reliability Operations (SLIs/SLOs/SLAs, Incidents, Postmortems, Chaos) & Supply Chain"
+      ],
+      "engineeringProblems": [
+        "Dev-vs-Ops Incentive Conflict and Big-Batch Release Risk",
+        "Static Long-Lived Cloud Secrets in CI",
+        "Environment Drift Between Laptop and Production Host",
+        "Recreate Deployment Downtime & Rolling Version Skew",
+        "Terraform State Loss, Concurrent Overwrites, and Manual Drift",
+        "Blame Culture Preventing Root-Cause System Fixes"
+      ],
+      "dependsOnOriginalLessons": [
+        18,
+        21,
+        27,
+        28
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+.work/
+node_modules/
+dist/
+.env*
+course/transcripts/
+course/analysis/
+course/reports/
+course/lessons/
+course/*.json
