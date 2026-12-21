@@ -1386,3 +1386,4 @@ a:hover {
 .resources{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;margin:1rem 0}
 .theme-switch{display:block;margin:1rem 1rem 0 auto;padding:.45rem .8rem;border:1px solid var(--border-strong);border-radius:5px;color:var(--text-primary)}
 :focus-visible{outline:2px solid var(--concepts-accent);outline-offset:2px}
+.comparison select{max-width:100%;padding:.65rem;font:inherit;color:var(--text-primary);background:var(--bg-surface)}

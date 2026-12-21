@@ -186,7 +186,8 @@
       ],
       "reference": "https://docs.nestjs.com/",
       "type": "practical",
-      "contentFile": "lessons/nest.md"
+      "contentFile": "lessons/nest.md",
+      "checkpoint": "v2-nest"
     },
     {
       "id": "routes",
@@ -228,7 +229,8 @@
       ],
       "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP",
       "type": "practical",
-      "contentFile": "lessons/pages.md"
+      "contentFile": "lessons/pages.md",
+      "checkpoint": "v2-pages"
     },
     {
       "id": "rows",
@@ -284,7 +286,8 @@
       ],
       "reference": "https://typeorm.io/",
       "type": "practical",
-      "contentFile": "lessons/persistence.md"
+      "contentFile": "lessons/persistence.md",
+      "checkpoint": "v2-persistence"
     },
     {
       "id": "login",
@@ -312,7 +315,8 @@
       ],
       "reference": "https://cheatsheetseries.owasp.org/",
       "type": "practical",
-      "contentFile": "lessons/access.md"
+      "contentFile": "lessons/access.md",
+      "checkpoint": "v2-access"
     },
     {
       "id": "browser",
@@ -354,7 +358,8 @@
       ],
       "reference": "https://docs.aws.amazon.com/s3/",
       "type": "practical",
-      "contentFile": "lessons/objects.md"
+      "contentFile": "lessons/objects.md",
+      "checkpoint": "v2-objects"
     },
     {
       "id": "outbox",
@@ -382,7 +387,8 @@
       ],
       "reference": "https://www.postgresql.org/docs/17/",
       "type": "practical",
-      "contentFile": "lessons/recovery.md"
+      "contentFile": "lessons/recovery.md",
+      "checkpoint": "v2-recovery"
     },
     {
       "id": "search",
@@ -410,7 +416,8 @@
       ],
       "reference": "https://redis.io/docs/latest/",
       "type": "practical",
-      "contentFile": "lessons/cache.md"
+      "contentFile": "lessons/cache.md",
+      "checkpoint": "v2-cache"
     },
     {
       "id": "signals",
@@ -438,7 +445,8 @@
       ],
       "reference": "https://nodejs.org/en/learn",
       "type": "practical",
-      "contentFile": "lessons/shutdown.md"
+      "contentFile": "lessons/shutdown.md",
+      "checkpoint": "v2-shutdown"
     },
     {
       "id": "events",
@@ -452,7 +460,8 @@
       ],
       "reference": "https://spec.openapis.org/oas/latest.html",
       "type": "practical",
-      "contentFile": "lessons/events.md"
+      "contentFile": "lessons/events.md",
+      "checkpoint": "v2-events"
     },
     {
       "id": "load",
@@ -494,7 +503,8 @@
       ],
       "reference": "https://docs.github.com/en/actions",
       "type": "practical",
-      "contentFile": "lessons/release.md"
+      "contentFile": "lessons/release.md",
+      "checkpoint": "v2-release"
     },
     {
       "id": "restore",

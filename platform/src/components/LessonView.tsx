@@ -1,3 +1,4 @@
+import {Comparison} from './Comparison'
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -125,6 +126,7 @@ export function LessonView({
             />
           )}
 
+          {lesson.checkpoint && <Comparison key={lesson.id} tag={lesson.checkpoint}/>}
           <p className="resources"><a href={lesson.reference} target="_blank" rel="noreferrer">Optional reference · {new URL(lesson.reference).hostname}</a>
           {lesson.checkpoint && <a href={'https://github.com/usfmah/Docuflow/tree/'+lesson.checkpoint}>Compare DocuFlow · {lesson.checkpoint}</a>}</p>
           <footer className="lesson-footer-nav">
