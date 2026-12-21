@@ -1,0 +1,514 @@
+{
+  "arcs": [
+    {
+      "id": "0",
+      "shortTitle": "Programming tools"
+    },
+    {
+      "id": "1",
+      "shortTitle": "Computers and networks"
+    },
+    {
+      "id": "2",
+      "shortTitle": "Node and Nest"
+    },
+    {
+      "id": "3",
+      "shortTitle": "API engineering"
+    },
+    {
+      "id": "4",
+      "shortTitle": "PostgreSQL"
+    },
+    {
+      "id": "5",
+      "shortTitle": "Identity and access"
+    },
+    {
+      "id": "6",
+      "shortTitle": "File storage"
+    },
+    {
+      "id": "7",
+      "shortTitle": "Background work"
+    },
+    {
+      "id": "8",
+      "shortTitle": "Search and caching"
+    },
+    {
+      "id": "9",
+      "shortTitle": "Reliability"
+    },
+    {
+      "id": "10",
+      "shortTitle": "Integrations and performance"
+    },
+    {
+      "id": "11",
+      "shortTitle": "Production"
+    }
+  ],
+  "lessons": [
+    {
+      "id": "tools",
+      "arcId": "0",
+      "courseLessonNumber": 1,
+      "title": "Save a reversible edit",
+      "mainSubject": "Set up a terminal and recover an earlier version with Git",
+      "estimatedMinutes": 30,
+      "prerequisites": [],
+      "reference": "https://git-scm.com/book/en/v2",
+      "type": "concepts",
+      "contentFile": "lessons/tools.md"
+    },
+    {
+      "id": "values",
+      "arcId": "0",
+      "courseLessonNumber": 2,
+      "title": "From strings to decisions",
+      "mainSubject": "Write a function that accepts or rejects a title",
+      "estimatedMinutes": 35,
+      "prerequisites": [
+        "tools"
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "type": "concepts",
+      "contentFile": "lessons/values.md"
+    },
+    {
+      "id": "records",
+      "arcId": "0",
+      "courseLessonNumber": 3,
+      "title": "Collections and tests",
+      "mainSubject": "Index objects by ID and catch a shared reference",
+      "estimatedMinutes": 45,
+      "prerequisites": [
+        "values"
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "type": "concepts",
+      "contentFile": "lessons/records.md"
+    },
+    {
+      "id": "types",
+      "arcId": "0",
+      "courseLessonNumber": 4,
+      "title": "Types across files",
+      "mainSubject": "Implement an interface and check a module before execution",
+      "estimatedMinutes": 50,
+      "prerequisites": [
+        "records"
+      ],
+      "reference": "https://www.typescriptlang.org/docs/",
+      "type": "concepts",
+      "contentFile": "lessons/types.md"
+    },
+    {
+      "id": "promises",
+      "arcId": "0",
+      "courseLessonNumber": 5,
+      "title": "Waiting for work",
+      "mainSubject": "Catch a failed file read and explain completion order",
+      "estimatedMinutes": 35,
+      "prerequisites": [
+        "types"
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "type": "concepts",
+      "contentFile": "lessons/promises.md"
+    },
+    {
+      "id": "process",
+      "arcId": "1",
+      "courseLessonNumber": 6,
+      "title": "Where a program lives",
+      "mainSubject": "Separate process memory from durable files",
+      "estimatedMinutes": 30,
+      "prerequisites": [
+        "promises"
+      ],
+      "reference": "https://pages.cs.wisc.edu/~remzi/OSTEP/",
+      "type": "concepts",
+      "contentFile": "lessons/process.md"
+    },
+    {
+      "id": "network",
+      "arcId": "1",
+      "courseLessonNumber": 7,
+      "title": "Finding a listener",
+      "mainSubject": "Trace a hostname to a socket and diagnose a refused connection",
+      "estimatedMinutes": 40,
+      "prerequisites": [
+        "process"
+      ],
+      "reference": "https://cs144.github.io/",
+      "type": "concepts",
+      "contentFile": "lessons/network.md"
+    },
+    {
+      "id": "http",
+      "arcId": "1",
+      "courseLessonNumber": 8,
+      "title": "A server you can inspect",
+      "mainSubject": "Read an HTTP exchange and assert a health response",
+      "estimatedMinutes": 50,
+      "prerequisites": [
+        "network"
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP",
+      "type": "concepts",
+      "contentFile": "lessons/http.md"
+    },
+    {
+      "id": "loop",
+      "arcId": "2",
+      "courseLessonNumber": 9,
+      "title": "Sharing one thread",
+      "mainSubject": "Measure how synchronous work delays a timer",
+      "estimatedMinutes": 35,
+      "prerequisites": [
+        "http"
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "type": "concepts",
+      "contentFile": "lessons/loop.md"
+    },
+    {
+      "id": "nest",
+      "arcId": "2",
+      "courseLessonNumber": 10,
+      "title": "Wiring the health module",
+      "mainSubject": "Trace a decorator through dependency injection to a response",
+      "estimatedMinutes": 75,
+      "prerequisites": [
+        "loop"
+      ],
+      "reference": "https://docs.nestjs.com/",
+      "type": "practical",
+      "contentFile": "lessons/nest.md"
+    },
+    {
+      "id": "routes",
+      "arcId": "3",
+      "courseLessonNumber": 11,
+      "title": "Resources and representations",
+      "mainSubject": "Map HTTP methods to document states and status codes",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "nest"
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP",
+      "type": "practical",
+      "contentFile": "lessons/routes.md"
+    },
+    {
+      "id": "input",
+      "arcId": "3",
+      "courseLessonNumber": 12,
+      "title": "A contract at the boundary",
+      "mainSubject": "Reject a malformed body before it reaches a store",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "routes"
+      ],
+      "reference": "https://docs.nestjs.com/",
+      "type": "practical",
+      "contentFile": "lessons/input.md"
+    },
+    {
+      "id": "pages",
+      "arcId": "3",
+      "courseLessonNumber": 13,
+      "title": "Pages and validators",
+      "mainSubject": "Test filtered pages and conditional reads",
+      "estimatedMinutes": 70,
+      "prerequisites": [
+        "input"
+      ],
+      "reference": "https://developer.mozilla.org/en-US/docs/Web/HTTP",
+      "type": "practical",
+      "contentFile": "lessons/pages.md"
+    },
+    {
+      "id": "rows",
+      "arcId": "4",
+      "courseLessonNumber": 14,
+      "title": "Model a workspace",
+      "mainSubject": "Join related rows and enforce ownership with keys",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "pages"
+      ],
+      "reference": "https://www.postgresql.org/docs/17/",
+      "type": "practical",
+      "contentFile": "lessons/rows.md"
+    },
+    {
+      "id": "plans",
+      "arcId": "4",
+      "courseLessonNumber": 15,
+      "title": "Reading a query plan",
+      "mainSubject": "Compare a scan with an indexed lookup",
+      "estimatedMinutes": 45,
+      "prerequisites": [
+        "rows"
+      ],
+      "reference": "https://www.postgresql.org/docs/17/",
+      "type": "concepts",
+      "contentFile": "lessons/plans.md"
+    },
+    {
+      "id": "isolation",
+      "arcId": "4",
+      "courseLessonNumber": 16,
+      "title": "Two writers and one decision",
+      "mainSubject": "Predict visible changes and prevent duplicate reservations",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "plans"
+      ],
+      "reference": "https://www.postgresql.org/docs/17/",
+      "type": "practical",
+      "contentFile": "lessons/isolation.md"
+    },
+    {
+      "id": "persistence",
+      "arcId": "4",
+      "courseLessonNumber": 17,
+      "title": "Replace the Map",
+      "mainSubject": "Apply a migration and connect a pooled SQL repository",
+      "estimatedMinutes": 100,
+      "prerequisites": [
+        "isolation"
+      ],
+      "reference": "https://typeorm.io/",
+      "type": "practical",
+      "contentFile": "lessons/persistence.md"
+    },
+    {
+      "id": "login",
+      "arcId": "5",
+      "courseLessonNumber": 18,
+      "title": "Proving identity",
+      "mainSubject": "Store a password verifier and issue a revocable session",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "persistence"
+      ],
+      "reference": "https://thecopenhagenbook.com/",
+      "type": "practical",
+      "contentFile": "lessons/login.md"
+    },
+    {
+      "id": "access",
+      "arcId": "5",
+      "courseLessonNumber": 19,
+      "title": "Proving membership",
+      "mainSubject": "Test reader and writer boundaries across two tenants",
+      "estimatedMinutes": 90,
+      "prerequisites": [
+        "login"
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/",
+      "type": "practical",
+      "contentFile": "lessons/access.md"
+    },
+    {
+      "id": "browser",
+      "arcId": "5",
+      "courseLessonNumber": 20,
+      "title": "Browser boundaries",
+      "mainSubject": "Choose a credential transport and constrain abuse",
+      "estimatedMinutes": 45,
+      "prerequisites": [
+        "access"
+      ],
+      "reference": "https://cheatsheetseries.owasp.org/",
+      "type": "concepts",
+      "contentFile": "lessons/browser.md"
+    },
+    {
+      "id": "bytes",
+      "arcId": "6",
+      "courseLessonNumber": 21,
+      "title": "Counting bytes",
+      "mainSubject": "Detect split characters and bound an upload",
+      "estimatedMinutes": 45,
+      "prerequisites": [
+        "browser"
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "type": "concepts",
+      "contentFile": "lessons/bytes.md"
+    },
+    {
+      "id": "objects",
+      "arcId": "6",
+      "courseLessonNumber": 22,
+      "title": "A private object key",
+      "mainSubject": "Verify a stored object before allowing download",
+      "estimatedMinutes": 95,
+      "prerequisites": [
+        "bytes"
+      ],
+      "reference": "https://docs.aws.amazon.com/s3/",
+      "type": "practical",
+      "contentFile": "lessons/objects.md"
+    },
+    {
+      "id": "outbox",
+      "arcId": "7",
+      "courseLessonNumber": 23,
+      "title": "Commit the work order",
+      "mainSubject": "Schedule ingestion atomically and compete for one job",
+      "estimatedMinutes": 70,
+      "prerequisites": [
+        "objects"
+      ],
+      "reference": "https://docs.bullmq.io/",
+      "type": "practical",
+      "contentFile": "lessons/outbox.md"
+    },
+    {
+      "id": "recovery",
+      "arcId": "7",
+      "courseLessonNumber": 24,
+      "title": "Recovering a worker",
+      "mainSubject": "Reproduce a retry and bound poison jobs",
+      "estimatedMinutes": 80,
+      "prerequisites": [
+        "outbox"
+      ],
+      "reference": "https://www.postgresql.org/docs/17/",
+      "type": "practical",
+      "contentFile": "lessons/recovery.md"
+    },
+    {
+      "id": "search",
+      "arcId": "8",
+      "courseLessonNumber": 25,
+      "title": "Finding a phrase",
+      "mainSubject": "Build a tenant-scoped PostgreSQL text query",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "recovery"
+      ],
+      "reference": "https://www.elastic.co/docs",
+      "type": "practical",
+      "contentFile": "lessons/search.md"
+    },
+    {
+      "id": "cache",
+      "arcId": "8",
+      "courseLessonNumber": 26,
+      "title": "The price of a cache hit",
+      "mainSubject": "Bound stale reads and test a cache miss",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "search"
+      ],
+      "reference": "https://redis.io/docs/latest/",
+      "type": "practical",
+      "contentFile": "lessons/cache.md"
+    },
+    {
+      "id": "signals",
+      "arcId": "9",
+      "courseLessonNumber": 27,
+      "title": "Following one request",
+      "mainSubject": "Connect a request ID to latency and dependency health",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "cache"
+      ],
+      "reference": "https://sre.google/books/",
+      "type": "practical",
+      "contentFile": "lessons/signals.md"
+    },
+    {
+      "id": "shutdown",
+      "arcId": "9",
+      "courseLessonNumber": 28,
+      "title": "When dependencies stall",
+      "mainSubject": "Bound waits and drain work on a termination signal",
+      "estimatedMinutes": 60,
+      "prerequisites": [
+        "signals"
+      ],
+      "reference": "https://nodejs.org/en/learn",
+      "type": "practical",
+      "contentFile": "lessons/shutdown.md"
+    },
+    {
+      "id": "events",
+      "arcId": "10",
+      "courseLessonNumber": 29,
+      "title": "Two directions for events",
+      "mainSubject": "Consume a status stream and sign a durable notification",
+      "estimatedMinutes": 80,
+      "prerequisites": [
+        "shutdown"
+      ],
+      "reference": "https://spec.openapis.org/oas/latest.html",
+      "type": "practical",
+      "contentFile": "lessons/events.md"
+    },
+    {
+      "id": "load",
+      "arcId": "10",
+      "courseLessonNumber": 30,
+      "title": "Measure before scaling",
+      "mainSubject": "Measure concurrent latency and identify a shared limit",
+      "estimatedMinutes": 65,
+      "prerequisites": [
+        "events"
+      ],
+      "reference": "https://pdos.csail.mit.edu/6.824/",
+      "type": "practical",
+      "contentFile": "lessons/load.md"
+    },
+    {
+      "id": "containers",
+      "arcId": "11",
+      "courseLessonNumber": 31,
+      "title": "A repeatable release",
+      "mainSubject": "Build an image and trace a connection between containers",
+      "estimatedMinutes": 75,
+      "prerequisites": [
+        "load"
+      ],
+      "reference": "https://docs.docker.com/",
+      "type": "practical",
+      "contentFile": "lessons/containers.md"
+    },
+    {
+      "id": "release",
+      "arcId": "11",
+      "courseLessonNumber": 32,
+      "title": "From commit to public HTTPS",
+      "mainSubject": "Gate a release and verify a public host from another network",
+      "estimatedMinutes": 95,
+      "prerequisites": [
+        "containers"
+      ],
+      "reference": "https://docs.github.com/en/actions",
+      "type": "practical",
+      "contentFile": "lessons/release.md"
+    },
+    {
+      "id": "restore",
+      "arcId": "11",
+      "courseLessonNumber": 33,
+      "title": "Prove recovery",
+      "mainSubject": "Restore into a clean database and decide when to roll back",
+      "estimatedMinutes": 75,
+      "prerequisites": [
+        "release"
+      ],
+      "reference": "https://sre.google/books/",
+      "type": "practical",
+      "contentFile": "lessons/restore.md"
+    }
+  ]
+}
