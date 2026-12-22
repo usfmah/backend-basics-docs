@@ -48,8 +48,17 @@ try {
   const overviewText = await page.locator('main').innerText();
   assert.ok(!/V1 ARCHIVE|CURRICULUM V2|Original 62 lessons/i.test(overviewText));
 
+  const sidebarNav = page.locator('.sidebar-nav');
+  await sidebarNav.evaluate((nav) => { nav.scrollTop = 120; });
+  const sidebarScrollBefore = await sidebarNav.evaluate((nav) => nav.scrollTop);
+  await page.locator('.lesson-nav-item').nth(1).click();
+  await page.waitForURL('**/#/lesson/processes-threads-io');
+  assert.ok(Math.abs(await sidebarNav.evaluate((nav) => nav.scrollTop) - sidebarScrollBefore) <= 1, 'Lesson navigation should retain curriculum scroll position');
+
   // 2. Client-side search check
-  const search = page.getByLabel('Search lessons');
+  const search = page.getByRole('textbox', { name: 'Search the handbook' });
+  await page.keyboard.press('Control+k');
+  assert.equal(await search.evaluate((input) => document.activeElement === input), true, 'Ctrl+K should focus the header search');
   await search.fill('A larger value can leave a client waiting');
   assert.equal(await page.locator('.lesson-nav-item').count(), 0);
   await search.fill('SKIP LOCKED');
@@ -66,9 +75,9 @@ try {
   const exCount = await exercises.count();
   assert.ok(exCount >= 3, `Expected >= 3 exercises on what-is-backend, found ${exCount}`);
 
-  // The first exercise is now a technology-neutral design challenge; use the optional coding lab exercises for code-copy assertions.
-  const ex1 = exercises.nth(1);
-  const ex2 = exercises.nth(2);
+  // The first exercise is a technology-neutral design challenge; the second is a coding lab with copyable reference code.
+  const ex1 = exercises.nth(0);
+  const ex2 = exercises.nth(1);
 
   // Solutions & hints must be collapsed on initial load
   assert.equal(await ex1.locator('.exercise-hints-list').count(), 0);
@@ -82,11 +91,31 @@ try {
   await ex1.locator('.exercise-hint-item').first().waitFor();
   assert.equal(await ex1.locator('.exercise-hint-item').count(), 1);
 
-  {
-    await ex1.locator('.exercise-btn-hint').click();
-    assert.equal(await ex1.locator('.exercise-hint-item').count(), 2);
-  }
+  assert.match(await hintBtn1.innerText(), /Hide Hints|Next Hint/);
 
+  // Verify progressive navigation on a lesson that contains multi-hint exercises.
+  await page.goto(`${base}#/lesson/sessions-cookies-bearer-tokens`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.exercise-card');
+  const multiHintCandidates = page.locator('.exercise-card');
+  let multiHintCard = null;
+  for (let index = 0; index < await multiHintCandidates.count(); index += 1) {
+    const candidate = multiHintCandidates.nth(index);
+    const hintButton = candidate.locator('.exercise-btn-hint');
+    if (await hintButton.count()) {
+      await hintButton.click();
+      if (/Next Hint/.test(await hintButton.innerText())) {
+        multiHintCard = candidate;
+        break;
+      }
+    }
+  }
+  assert.ok(multiHintCard, 'Expected at least one exercise with progressive hints');
+  const progressiveHintButton = multiHintCard.locator('.exercise-btn-hint');
+  await progressiveHintButton.click();
+  assert.equal(await multiHintCard.locator('.exercise-hint-item').count(), 2);
+
+  await page.goto(`${base}#/lesson/what-is-backend`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.exercise-card');
   // Reveal Solution on Exercise 1 -> Exercise 2 MUST stay collapsed (independent state)
   const solBtn1 = ex1.locator('.exercise-btn-solution');
   assert.equal(await solBtn1.getAttribute('aria-expanded'), 'false');
@@ -100,13 +129,15 @@ try {
   );
 
   // Read the clipboard to catch lost syntax-highlighted tokens.
-  const solCopyBtn = ex1.locator('.exercise-solution-panel .code-copy-btn').first();
+  const solCopyBtn = ex2.locator('.exercise-solution-panel .code-copy-btn').first();
   {
+    await ex2.locator('.exercise-btn-solution').click();
+    await ex2.locator('.exercise-solution-panel').waitFor();
     await solCopyBtn.click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(copied, /function sendJson/);
-    assert.equal(copied.trim(), (await ex1.locator('.exercise-solution-panel pre code').first().textContent()).trim());
-    await ex1.locator('.exercise-solution-panel').getByText('Copied', { exact: true }).first().waitFor();
+    assert.equal(copied.trim(), (await ex2.locator('.exercise-solution-panel pre code').first().textContent()).trim());
+    await ex2.locator('.exercise-solution-panel').getByText('Copied', { exact: true }).first().waitFor();
   }
 
   // Hide Solution toggle works
@@ -281,8 +312,19 @@ try {
     `Mobile overflow (${mobileExpandedWidth}px) when solution expanded`,
   );
 
-  await page.getByLabel('Open course navigation').click();
+  await page.getByRole('button', { name: 'Search the handbook (Control or Command K)' }).click();
   await page.waitForSelector('.sidebar-open');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search lessons');
+
+  const systemThemePage = await browser.newPage({ colorScheme: 'dark' });
+  await systemThemePage.goto(base, { waitUntil: 'domcontentloaded' });
+  await systemThemePage.waitForSelector('html.dark');
+  assert.equal(await systemThemePage.evaluate(() => localStorage.getItem('flow-theme')), 'dark', 'First visit should respect the OS dark preference');
+  await systemThemePage.locator('.theme-switch').click();
+  await systemThemePage.waitForSelector('html.light');
+  await systemThemePage.reload({ waitUntil: 'domcontentloaded' });
+  await systemThemePage.waitForSelector('html.light', { state: 'attached' });
+  await systemThemePage.close();
 
   assert.deepEqual(errors, [], `Browser errors: ${errors.join('; ')}`);
   console.log(

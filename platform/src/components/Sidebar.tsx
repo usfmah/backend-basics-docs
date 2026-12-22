@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { courseIndex, getSearchableLessonText } from '../data/courseLoader';
 import type { CourseLesson } from '../types/course';
 
 interface SidebarProps {
+  query: string;
+  onQueryChange: (value: string) => void;
   activeLessonId: string | null;
   onSelectOverview: () => void;
   onSelectLesson: (lessonId: string) => void;
@@ -17,6 +19,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  query,
+  onQueryChange,
   activeLessonId,
   onSelectOverview,
   onSelectLesson,
@@ -28,7 +32,7 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [openArcs, setOpenArcs] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     courseIndex.arcs.forEach((arc, idx) => {
@@ -46,6 +50,12 @@ export function Sidebar({
       setOpenArcs((prev) => (prev[active.arcId] ? prev : { ...prev, [active.arcId]: true }));
     }
   }, [activeLessonId]);
+
+  useEffect(() => {
+    const focusSearch = () => searchRef.current?.focus();
+    window.addEventListener('focus-course-search', focusSearch);
+    return () => window.removeEventListener('focus-course-search', focusSearch);
+  }, []);
 
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -79,17 +89,7 @@ export function Sidebar({
       )}
       <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
         <div className="sidebar-brand">
-          <button
-            type="button"
-            className="brand-btn"
-            onClick={() => {
-              onSelectOverview();
-              onCloseMobile();
-            }}
-          >
-            <span className="brand-dot" />
-            <span className="brand-title">Backend First Principles</span>
-          </button>
+          <span className="sidebar-section-title">Course contents</span>
           <button
             type="button"
             className="mobile-close-btn"
@@ -104,9 +104,10 @@ export function Sidebar({
           <div className="sidebar-search">
             <Search size={14} className="search-icon" />
             <input
+              ref={searchRef}
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => onQueryChange(e.target.value)}
               placeholder="Search lessons..."
               aria-label="Search lessons"
             />
@@ -114,7 +115,7 @@ export function Sidebar({
               <button
                 type="button"
                 className="search-clear"
-                onClick={() => setQuery('')}
+                onClick={() => onQueryChange('')}
                 aria-label="Clear search"
               >
                 <X size={13} />
@@ -204,15 +205,9 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
-          <div className="sidebar-legend">
-            <span className="legend-item">
-              <span className="type-indicator dot-concepts" />
-              Concepts
-            </span>
-            <span className="legend-item">
-              <span className="type-indicator dot-practical" />
-              Practical
-            </span>
+          <div className="progress-summary">
+            <span>Learning progress</span>
+            <span className="mono">{completedCount} / {totalCount} · {percentComplete}%</span>
           </div>
           <div className="progress-track">
             <div className="progress-fill" style={{ width: `${percentComplete}%` }} />

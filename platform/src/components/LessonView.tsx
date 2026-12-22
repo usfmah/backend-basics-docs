@@ -77,7 +77,7 @@ export function LessonView({
         <article className="lesson-article">
           <div className={`lesson-identity-bar bar-${lesson.type}`} />
 
-          <div className="lesson-breadcrumbs mono">
+          <div className="lesson-breadcrumbs">
             <button type="button" className="crumb-link" onClick={onSelectOverview}>
               Curriculum
             </button>
@@ -156,6 +156,10 @@ export function LessonView({
                   {h.text}
                 </button>
               ))}
+              <div className="mobile-toc-links">
+                <a href={`https://github.com/usfmah/backend-basics-docs/edit/curriculum-v2/course/curriculum/${lesson.contentFile}`} target="_blank" rel="noreferrer">Edit this lesson</a>
+                <a href="https://github.com/usfmah/backend-basics-docs/issues/new" target="_blank" rel="noreferrer">Report an issue</a>
+              </div>
             </details>
           )}
 
@@ -267,6 +271,7 @@ export function LessonView({
                   >
                     <a
                       href={`#${h.id}`}
+                      aria-current={activeHeadingId === h.id ? 'location' : undefined}
                       onClick={(e) => {
                         e.preventDefault();
                         const target = document.getElementById(h.id);
@@ -281,6 +286,22 @@ export function LessonView({
                   </li>
                 ))}
               </ul>
+              <div className="toc-contribute">
+                <a
+                  href={`https://github.com/usfmah/backend-basics-docs/edit/curriculum-v2/course/curriculum/${lesson.contentFile}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Edit this lesson <ExternalLink size={12} />
+                </a>
+                <a
+                  href={`https://github.com/usfmah/backend-basics-docs/issues/new?title=${encodeURIComponent(`Lesson feedback: ${lesson.title}`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Report an issue <ExternalLink size={12} />
+                </a>
+              </div>
             </div>
           </aside>
         )}

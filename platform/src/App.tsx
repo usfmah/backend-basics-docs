@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Menu, Moon, Sun } from 'lucide-react';
+import { Github, Menu, Moon, Search, Sun } from 'lucide-react';
 import { getLessonById } from './data/courseLoader';
 import { useProgress } from './hooks/useProgress';
 import { Sidebar } from './components/Sidebar';
@@ -21,9 +21,9 @@ export function App() {
       const saved = localStorage.getItem('flow-theme');
       if (saved === 'dark') return false;
       if (saved === 'light') return true;
-      return true; // Clean enterprise light docs by default
+      return !window.matchMedia('(prefers-color-scheme: dark)').matches;
     } catch {
-      return true;
+      return !window.matchMedia('(prefers-color-scheme: dark)').matches;
     }
   });
 
@@ -41,6 +41,15 @@ export function App() {
     parseLessonIdFromHash(),
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const focusSearch = useCallback(() => {
+    if (window.matchMedia('(max-width: 1050px)').matches) {
+      setMobileMenuOpen(true);
+      window.setTimeout(() => window.dispatchEvent(new Event('focus-course-search')), 80);
+    } else {
+      document.querySelector<HTMLInputElement>('.header-search-input')?.focus();
+    }
+  }, []);
 
   const {
     completedCount,
@@ -59,6 +68,19 @@ export function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        focusSearch();
+      } else if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [focusSearch]);
+
   const navigateToOverview = useCallback(() => {
     window.location.hash = '/';
     setActiveLessonId(null);
@@ -75,7 +97,7 @@ export function App() {
 
   return (
     <div className="app-layout">
-      <header className="mobile-topbar">
+      <header className="site-header">
         <button
           type="button"
           className="mobile-menu-btn"
@@ -84,17 +106,44 @@ export function App() {
         >
           <Menu size={18} />
         </button>
+        <button type="button" className="site-brand" onClick={navigateToOverview}>
+          <span className="brand-mark mono">be/</span>
+          <span className="brand-copy">Backend Engineering <span>from first principles</span></span>
+        </button>
+        <label className="header-search">
+          <Search size={15} />
+          <input
+            className="header-search-input"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Escape') setQuery(''); }}
+            aria-label="Search the handbook"
+            placeholder="Search lessons and topics"
+          />
+          <kbd>Ctrl / ⌘ K</kbd>
+        </label>
+        <button type="button" className="header-search-mobile" onClick={focusSearch} aria-label="Search the handbook (Control or Command K)">
+          <Search size={16} />
+        </button>
+        <span className="header-progress mono">{completedCount}/{totalCount} lessons · {percentComplete}%</span>
         <button
           type="button"
-          className="mobile-topbar-title"
-          onClick={navigateToOverview}
+          className="theme-switch"
+          aria-label={light ? 'Switch to dark theme' : 'Switch to light theme'}
+          aria-pressed={!light}
+          onClick={() => setLight((prev) => !prev)}
         >
-          Backend Engineering Docs
+          {light ? <Moon size={15} /> : <Sun size={15} />}
+          <span>{light ? 'Dark theme' : 'Light theme'}</span>
         </button>
-        <span className="mono mobile-progress">{percentComplete}%</span>
+        <a className="header-github" href="https://github.com/usfmah/backend-basics-docs" target="_blank" rel="noreferrer" aria-label="Backend Engineering handbook on GitHub">
+          <Github size={16} /><span>GitHub</span>
+        </a>
       </header>
 
       <Sidebar
+        query={query}
+        onQueryChange={setQuery}
         activeLessonId={activeLesson?.id ?? null}
         onSelectOverview={navigateToOverview}
         onSelectLesson={navigateToLesson}
@@ -108,21 +157,6 @@ export function App() {
       />
 
       <main className="main-content">
-        <div className="top-utility-bar">
-          <div className="utility-status mono">
-            {completedCount}/{totalCount} completed ({percentComplete}%)
-          </div>
-          <button
-            type="button"
-            className="theme-switch"
-            aria-pressed={!light}
-            onClick={() => setLight((prev) => !prev)}
-          >
-            {light ? <Moon size={14} /> : <Sun size={14} />}
-            <span>{light ? 'Dark mode' : 'Light mode'}</span>
-          </button>
-        </div>
-
         {activeLesson ? (
           <LessonView
             lesson={activeLesson}
