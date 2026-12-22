@@ -15,6 +15,7 @@ import {
 import { slugifyHeading } from '../data/courseLoader';
 import { remarkLearningBlocks } from '../data/remarkLearningBlocks';
 import { MermaidDiagram } from './MermaidDiagram';
+import { TraceVisualization } from './TraceVisualization';
 import {
   CompleteImplementationBlock,
   ExerciseBlock,
@@ -171,6 +172,14 @@ export function MarkdownRenderer({
       >
         {props.children as React.ReactNode}
       </CompleteImplementationBlock>
+    ),
+    'learning-visualization': (props) => (
+      <TraceVisualization
+        key={String(props['data-visualization-id'])}
+        id={String(props['data-visualization-id'] ?? '')}
+        kind={String(props['data-visualization-kind'] ?? 'http')}
+        title={String(props['data-visualization-title'] ?? 'Interactive system trace')}
+      />
     ),
   };
 

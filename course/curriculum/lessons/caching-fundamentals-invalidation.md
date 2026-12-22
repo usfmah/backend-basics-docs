@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-cache-aside" kind="cache" title="Cache-aside hit, miss, and database fallback"}
+::::
+
 Before starting this lesson, review [Memory, Persistence, and How File Systems Work](/lesson/memory-persistence-filesystems), [Database Storage Engines, WAL, and B-Tree Indexes](/lesson/storage-pages-wal-btrees), and [Standalone Lab: Building a BullMQ Document Worker and Comparing Queue Architectures](/lesson/lab-bullmq-worker-comparison).
 
 By the end of this lesson, you will be able to:

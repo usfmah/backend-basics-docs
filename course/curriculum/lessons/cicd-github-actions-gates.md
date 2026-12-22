@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-rolling-deploy" kind="production" title="A gated rolling deployment and graceful drain"}
+::::
+
 This lesson builds directly on [Containers, Docker Layers, Multi-Stage Builds, and Container Networking](/lesson/containers-docker-multistage), [OpenAPI 3.1 Specifications, Contract Testing, and API Evolution](/lesson/openapi-contracts), and [Failure Reproduction, Chaos Scenarios, and Reliability Testing](/lesson/failure-reproduction-reliability-testing).
 
 A test suite that only runs when an engineer remembers to type `npm test` before pushing is not a safety net—it is a wish. Under deadline pressure, someone skips tests, merges a subtle TypeScript mismatch or broken SQL migration, and discovers it only when production fails. **Continuous Integration (CI)** turns engineering standards into automated, non-negotiable **release gates** enforced on every single pull request.

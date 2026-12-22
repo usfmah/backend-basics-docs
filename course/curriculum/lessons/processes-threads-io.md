@@ -186,6 +186,8 @@ This third model is the foundation of **Node.js**, which we will dissect in deep
 
 ## Executable Local Experiment: Measuring CPU-Bound Blocking vs. Non-Blocking I/O
 
+**Optional at this point in the sequence.** This experiment uses Node.js and worker threads before the dedicated JavaScript/TypeScript and Node runtime lessons. If Node.js is new to you, use the conceptual comparison and event-loop visualization only; skip the implementation and return after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers) and [Node.js Runtime, Event Loop, and Concurrency Model](/lesson/nodejs-runtime-event-loop). Nothing here is a prerequisite for the next lesson.
+
 Let's prove these OS and concurrency principles directly on your machine using **Node.js 24 built-ins only**.
 
 This experiment runs three benchmarks inside a single script while a background heartbeat timer tries to fire every 20 ms (simulating lightweight incoming health-check requests):

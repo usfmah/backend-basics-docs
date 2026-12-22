@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-auth-tenant-boundary" kind="auth" title="A valid session does not grant cross-tenant access"}
+::::
+
 Before starting this lesson, make sure you have completed [OAuth 2.0 and OpenID Connect from First Principles](/lesson/oauth2-oidc-fundamentals), [Stateful Sessions, Cookies, and Opaque Bearer Tokens](/lesson/sessions-cookies-bearer-tokens), and [REST Architecture, Routing, and Resource Modeling](/lesson/rest-routing-resources).
 
 By the end of this lesson, you will be able to:

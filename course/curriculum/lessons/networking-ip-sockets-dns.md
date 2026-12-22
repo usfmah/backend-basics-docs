@@ -105,7 +105,15 @@ Look closely at the two distinct kinds of sockets on the server side:
 
 Humans and configuration files use hostnames (`api.docuflow.example`), while routers only forward packets using IP addresses. The **Domain Name System (DNS)** is a globally distributed, hierarchical key-value database that translates domain names into IP addresses and other records.
 
+::::visualization{id="trace-network-socket-lifecycle" kind="network" title="Socket endpoints and a TCP connection"}
+::::
+
 When your application calls `fetch("https://api.docuflow.example/health")`, the resolution chain runs before a single HTTP byte is constructed:
+
+The trace below distinguishes a cold connection from a warm request. Resolver caching and keep-alive mean a later request often skips the DNS and handshake work.
+
+::::visualization{id="trace-network-dns-connection" kind="http" title="DNS, connection setup, and HTTP exchange"}
+::::
 
 ```mermaid
 sequenceDiagram
@@ -164,6 +172,8 @@ Notice the razor-sharp diagnostic difference between **`ECONNREFUSED`** and **`E
 ---
 
 ## Executable Local Experiment: Inspecting 5-Tuples, Socket Errors, and DNS Resolution
+
+**Optional early experiment.** This lab uses Node.js socket and resolver APIs before the dedicated Node lessons. If you have not used Node.js, prioritize the socket lifecycle and DNS traces above, then return after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers) and [Node.js Runtime, Event Loop, and Concurrency Model](/lesson/nodejs-runtime-event-loop). You can continue without running it.
 
 Let's run a deterministic local lab using **Node.js 24 built-ins only** (`node:net` and `node:dns/promises`). Because it runs completely on `127.0.0.1`, it works offline and verifies:
 1. Binding a raw TCP server to `127.0.0.1` on an ephemeral port (`0`).

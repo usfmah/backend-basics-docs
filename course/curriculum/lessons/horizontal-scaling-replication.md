@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-horizontal-scaling" kind="scaling" title="Requests move between stateless application instances"}
+::::
+
 Before starting this lesson, make sure you have completed [Reverse Proxies, API Gateways, and Load Balancers](/lesson/proxies-load-balancers), [Database Storage Engines, WAL, and B-Tree Indexes](/lesson/storage-pages-wal-btrees), and [Performance Measurement, Latency Percentiles, Profiling, and Load Testing](/lesson/performance-profiling-load-testing).
 
 By the end of this lesson, you will be able to:

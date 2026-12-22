@@ -134,6 +134,8 @@ Instead, real databases (including PostgreSQL, which we will study in [Why Datab
 
 ## Executable Local Experiment: Page Cache Speed vs. `fsync`, Inode Swaps, and Process Memory
 
+**Optional early experiment.** This lab uses Node.js filesystem APIs before the dedicated JavaScript/TypeScript transition lesson. If Node.js is unfamiliar, follow the persistence, page-cache, and durability reasoning without implementing the lab. Return after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers); the experiment is not a progression gate.
+
 Let's run a hands-on experiment using **Node.js 24 built-ins only** inside a temporary directory. This script demonstrates three concrete OS behaviors right on your disk:
 
 1. **Process RAM inspection**: Prints live `rss` and `heapUsed` from `process.memoryUsage()`.

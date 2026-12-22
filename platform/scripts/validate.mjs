@@ -80,6 +80,8 @@ assert.deepEqual(diskFiles, indexFiles, 'Mismatch between course-index.json and 
 
 const seenExerciseIds = new Set();
 const seenImplIds = new Set();
+const seenVisualizationIds = new Set();
+const ALLOWED_VISUALIZATION_KINDS = new Set(['backend', 'http', 'network', 'eventloop', 'nest', 'database', 'auth', 'cache', 'queue', 'storage', 'scaling', 'realtime', 'production']);
 
 let totalProseWords = 0;
 let totalCodeWords = 0;
@@ -87,6 +89,7 @@ let totalMermaid = 0;
 let totalLinks = 0;
 let totalExercises = 0;
 let totalCompleteImpls = 0;
+let totalVisualizations = 0;
 const failures = [];
 
 function countWords(text) {
@@ -237,6 +240,19 @@ for (const [idx, lesson] of lessons.entries()) {
           return;
         }
         assert.ok(!context.inExercise && !context.inCompleteImpl, 'Invalid nested directive');
+        if (node.name === 'visualization') {
+          const vizId = (attrs.id || '').trim();
+          const kind = (attrs.kind || '').trim();
+          assert.match(vizId, /^[a-z0-9][a-z0-9-]+$/, `Invalid visualization id "${vizId}"`);
+          assert.ok(!seenVisualizationIds.has(vizId), `Duplicate visualization id "${vizId}"`);
+          seenVisualizationIds.add(vizId);
+          totalVisualizations++;
+          assert.ok(ALLOWED_VISUALIZATION_KINDS.has(kind), `Unknown visualization kind "${kind}" on ${vizId}`);
+          assert.ok((attrs.title || '').trim().length >= 4, `Missing visualization title on ${vizId}`);
+          assert.equal((node.children || []).length, 0, `Visualization ${vizId} must not contain hidden or executable content`);
+          return;
+        }
+
         if (node.name === 'exercise') {
           lessonExercises++;
           totalExercises++;
@@ -429,5 +445,5 @@ try {
 }
 
 console.log(
-  `Validated ${arcs.length} modules, ${lessons.length} lessons (${totalProseWords.toLocaleString()} prose words [avg ${Math.round(totalProseWords / lessons.length)}/lesson], ${totalCodeWords.toLocaleString()} code words), ${totalExercises} interactive exercises, ${totalCompleteImpls} complete-implementation disclosures, ${totalMermaid} Mermaid diagrams, ${totalLinks} internal links, 6 reference lab suites, 6 SQL migrations, OpenAPI contract, and strict TypeScript compilation.`,
+  `Validated ${arcs.length} modules, ${lessons.length} lessons (${totalProseWords.toLocaleString()} prose words [avg ${Math.round(totalProseWords / lessons.length)}/lesson], ${totalCodeWords.toLocaleString()} code words), ${totalExercises} interactive exercises, ${totalCompleteImpls} complete-implementation disclosures, ${totalVisualizations} interactive traces, ${totalMermaid} Mermaid diagrams, ${totalLinks} internal links, 6 reference lab suites, 6 SQL migrations, OpenAPI contract, and strict TypeScript compilation.`,
 );

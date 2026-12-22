@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-worker-lease-crash" kind="queue" title="A worker crash, expired lease, and safe redelivery"}
+::::
+
 Before starting this lesson, review [Synchronous vs Asynchronous Workloads, Queues, and Message Brokers](/lesson/sync-vs-async-queues-brokers) and [Idempotency Keys, Conditional Requests, ETags, and API Contracts](/lesson/idempotency-etags-contracts).
 
 By the end of this lesson, you will be able to:

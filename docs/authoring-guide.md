@@ -107,4 +107,25 @@ Run `cd platform && npm run validate` to verify:
 - Explanatory prose word count is measured separately from code words.
 - All internal `/lesson/<id>` links, DAG prerequisites, Mermaid diagrams, reference labs, SQL migrations, OpenAPI schema, and strict TypeScript compilation pass.
 
+## 5. Interactive Technical Traces
+
+Use a visualization when the learner benefits from watching state or data move over time. Keep Mermaid for mostly structural relationships; a trace should explain meaningful operations, state transitions, response direction, and failure behavior.
+
+Author a trace with one empty container directive and a stable, globally unique ID:
+
+```markdown
+::::visualization{id="trace-http-request-example" kind="http" title="A request reaches the database and returns"}
+::::
+```
+
+Supported `kind` values are `backend`, `http`, `network`, `eventloop`, `nest`, `database`, `auth`, `cache`, `queue`, `storage`, `scaling`, `realtime`, and `production`. The technology-neutral `backend` trace is suitable for the first conceptual lessons. The selected reusable state machine provides scenario selection, step navigation, playback, speed, restart, concise operation details, and simulated request/state data. Scenarios are deterministic teaching models, not runtime measurements or an execution environment. Explain simplifications and conditions in nearby prose. The validator rejects unknown kinds, duplicate IDs, and content nested inside a visualization so an author cannot accidentally place hidden answers there.
+
+Place a trace beside the explanation it reinforces. Name what is simulated, distinguish common paths from failure cases, and call out important conditional behavior (for example DNS cache hits and HTTP connection reuse). Keep a textual fallback explanation before or after it; learners should be able to follow the lesson if animation is unavailable. Controls are native buttons and selects, all state is local to the individual block, and reduced-motion preferences are respected.
+
+Avoid creating a new visualization kind for every lesson. Add or refine a declarative scenario in `platform/src/components/TraceVisualization.tsx` only when its state transitions are reusable and technically defensible. Update the visualization kind allowlist and smoke tests when extending the system.
+
+### Learner progression in early lessons
+
+The first conceptual lessons assume programming and OOP, but no backend technologies. Exercises there should emphasize reasoning about trust boundaries, request flow, state ownership, and failures. A local coding experiment can be an optional demonstration only when it teaches the required runtime/tooling in the lesson itself; do not make framework- or database-specific implementation a prerequisite before those technologies are taught. Reserve mandatory project code for the guided implementation sequence after the relevant runtime and framework instruction.
+
 For milestone integration checks, `cd platform && npm run test:guided` assembles the OpenAPI journey and standalone labs in a temporary directory. `npm run test:guided:postgres` additionally builds and tests the guided NestJS milestones against a disposable local PostgreSQL cluster. These scripts use temporary directories and never write to the personal DocuFlow application repository.

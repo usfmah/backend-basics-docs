@@ -100,6 +100,9 @@ Notice that across all three versions, **HTTP semantics stay identical**—metho
 
 ## HTTPS and TLS 1.3 From First Principles
 
+::::visualization{id="trace-http-https-lifecycle" kind="http" title="HTTPS request and response lifecycle"}
+::::
+
 **TLS (Transport Layer Security)** sits between TCP and HTTP (or is integrated directly inside QUIC for HTTP/3). It provides three cryptographic guarantees:
 
 1. **Confidentiality (Encryption)**: Eavesdroppers on Wi-Fi or intermediate routers see only pseudorandom ciphertext.
@@ -165,6 +168,8 @@ On a 50 ms RTT connection, the *first* request takes ~150 ms (excluding DNS); ev
 ---
 
 ## Executable Local Experiment: Speaking Raw HTTP/1.1 Over a Bare TCP Socket
+
+**Optional early experiment.** No prior Node.js knowledge is assumed in this lesson, but the lab does use Node sockets and buffers. Focus on the HTTP wire trace and TLS concepts first. If needed, return to the experiment after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers) and [Node.js Runtime, Event Loop, and Concurrency Model](/lesson/nodejs-runtime-event-loop); this code is not needed to progress.
 
 Nothing demystifies HTTP faster than bypassing HTTP client libraries completely and typing raw HTTP/1.1 wire bytes directly into a TCP socket!
 

@@ -17,6 +17,7 @@ const KNOWN_CONTAINERS = new Set([
   'hint',
   'solution',
   'complete-implementation',
+  'visualization',
 ]);
 
 /**
@@ -81,6 +82,13 @@ export function remarkLearningBlocks() {
           'data-impl-id': attrs.id ?? '',
           'data-impl-file': attrs.file ?? '',
           'data-impl-title': attrs.title ?? 'Complete Implementation',
+        };
+      } else if (node.name === 'visualization') {
+        node.data.hName = 'learning-visualization';
+        node.data.hProperties = {
+          'data-visualization-id': attrs.id ?? '',
+          'data-visualization-kind': attrs.kind ?? '',
+          'data-visualization-title': attrs.title ?? 'Interactive system trace',
         };
       }
     });

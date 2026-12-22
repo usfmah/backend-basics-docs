@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-session-authentication" kind="auth" title="Session creation, lookup, and authorization"}
+::::
+
 Before starting this lesson, make sure you have completed [Identity, Trust, Password Hashing, and Salts](/lesson/identity-passwords-hashing) and are comfortable with [HTTP, HTTPS, TLS, and the End-to-End Request Lifecycle](/lesson/http-https-tls) and [HTTP Methods, Status Codes, and Wire Semantics](/lesson/http-methods-status-codes).
 
 By the end of this lesson, you will be able to:

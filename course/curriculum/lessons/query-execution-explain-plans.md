@@ -14,6 +14,11 @@ By the end of this lesson, you will be able to:
 
 ## The Motivating Engineering Problem: Why Creating an Index Is Not Enough
 
+The `database` trace includes both a simplified B-tree lookup and a sequential/heap-result path alongside transaction scenarios. Select **B-tree index lookup** to watch root-to-leaf traversal and the optional heap visibility check described in this lesson.
+
+::::visualization{id="trace-query-btree-lookup" kind="database" title="Index lookup still has planner and visibility costs"}
+::::
+
 A backend engineer notices that listing documents in a workspace takes 450 ms. They add an index, deploy to production, and the endpoint is *still* 450 ms—or even worse, a different query slowed down from 5 ms to 1.2 seconds after a bulk import.
 
 Guessing about database performance is a losing game because **SQL is declarative**: you never explicitly instruct PostgreSQL to use an index. Instead, PostgreSQL's cost-based query planner weighs competing execution strategies and picks whichever plan has the lowest estimated cost. If your query shape prevents index usage, if your table statistics are stale, or if the planner expects a predicate to match 40% of the table, it will quietly ignore your index and fall back to a sequential scan.

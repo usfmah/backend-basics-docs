@@ -14,6 +14,9 @@ By the end of this lesson, you will be able to:
 
 ## The Motivating Engineering Problem: Process Exhaustion and Migration Races
 
+::::visualization{id="trace-database-pool" kind="database" title="Requests wait for a bounded connection pool slot"}
+::::
+
 Two subtle operational disasters ambush almost every team the first time they deploy a PostgreSQL-backed API:
 
 ### Disaster 1: Connection-Per-Request Collapse

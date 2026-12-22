@@ -14,6 +14,9 @@ By the end of this lesson, you will be able to:
 
 ## The Motivating Engineering Problem: Half-Finished Writes and Reader-Writer Gridlock
 
+::::visualization{id="trace-database-row-locks" kind="database" title="Two transactions and a contested row"}
+::::
+
 Consider what happens in DocuFlow when a user finishes uploading a 4 MB PDF document:
 
 1. Insert (or update) the row in `documents` with `byte_size = 4194304`, `status = 'QUEUED'`, `object_key = '...'`.

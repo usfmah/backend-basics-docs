@@ -2,6 +2,12 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkDirective from 'remark-directive';
 const parser = unified().use(remarkParse).use(remarkDirective);
+function findDirectives(nodes, name) {
+  return nodes.flatMap((node) => [
+    ...(node.type === 'containerDirective' && node.name === name ? [node] : []),
+    ...(node.children ? findDirectives(node.children, name) : []),
+  ]);
+}
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { readFileSync } from 'node:fs';
@@ -58,10 +64,11 @@ try {
   await page.waitForSelector('.exercise-card');
   const exercises = page.locator('.exercise-card');
   const exCount = await exercises.count();
-  assert.ok(exCount >= 2, `Expected >= 2 exercises on what-is-backend, found ${exCount}`);
+  assert.ok(exCount >= 3, `Expected >= 3 exercises on what-is-backend, found ${exCount}`);
 
-  const ex1 = exercises.nth(0);
-  const ex2 = exercises.nth(1);
+  // The first exercise is now a technology-neutral design challenge; use the optional coding lab exercises for code-copy assertions.
+  const ex1 = exercises.nth(1);
+  const ex2 = exercises.nth(2);
 
   // Solutions & hints must be collapsed on initial load
   assert.equal(await ex1.locator('.exercise-hints-list').count(), 0);
@@ -122,6 +129,79 @@ try {
   await implToggle.click();
   assert.equal(await implCard.locator('.complete-impl-body').count(), 0);
 
+  // Deterministic technical trace: step state, scenario independence, reset, keyboard, and reduced motion.
+  const trace = page.locator('[data-visualization-id="trace-backend-request-boundary"]');
+  await trace.waitFor();
+  const traceNext = trace.getByRole('button', { name: 'Next Step' });
+  await traceNext.focus();
+  await page.keyboard.press('Enter');
+  await trace.getByText('Step 1 of 5').waitFor();
+  assert.match(await trace.locator('.trace-data').innerText(), /itemId=book-101/);
+  const nextTrace = page.locator('[data-visualization-id="trace-backend-request-response"]');
+  assert.equal(await nextTrace.getByText('Ready', { exact: true }).count(), 1, 'Trace state must be independent');
+  const traceScenario = trace.getByLabel('Visualization scenario');
+  await traceScenario.selectOption('1');
+  await traceNext.click();
+  await traceNext.click();
+  await traceNext.click();
+  await trace.getByText('Step 3 of 4').waitFor();
+  assert.match(await trace.locator('.trace-data').innerText(), /400 invalid quantity/i);
+  await trace.getByRole('button', { name: 'Restart' }).click();
+  await page.goto(`${base}#/lesson/networking-ip-sockets-dns`, { waitUntil: 'domcontentloaded' });
+  const httpTrace = page.locator('[data-visualization-id="trace-network-dns-connection"]');
+  await httpTrace.waitFor();
+  await httpTrace.getByLabel(/Simulated one-way network latency/).fill('100');
+  await httpTrace.getByText(/about 200 ms of network delay/).waitFor();
+  await httpTrace.getByLabel('Visualization scenario').selectOption('1');
+  await httpTrace.getByRole('button', { name: 'Next Step' }).click();
+  await httpTrace.getByText('Step 1 of 6').waitFor();
+  assert.match(await httpTrace.locator('.trace-explanation').innerText(), /no new DNS lookup, TCP handshake, or TLS handshake/i);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await httpTrace.getByRole('button', { name: 'Play trace' }).click();
+  await httpTrace.getByRole('button', { name: 'Pause trace' }).waitFor();
+  await httpTrace.getByRole('button', { name: 'Pause trace' }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await httpTrace.getByRole('button', { name: 'Restart' }).click();
+
+  await page.goto(`${base}#/lesson/nestjs-request-lifecycle`, { waitUntil: 'domcontentloaded' });
+  const nestTrace = page.locator('[data-visualization-id="trace-nest-guards-pipes-errors"]');
+  await nestTrace.waitFor();
+  await nestTrace.getByLabel('Visualization scenario').selectOption('1');
+  await nestTrace.getByRole('button', { name: 'Next Step' }).click();
+  await nestTrace.getByRole('button', { name: 'Next Step' }).click();
+  await nestTrace.getByRole('button', { name: 'Next Step' }).click();
+  await nestTrace.getByRole('button', { name: 'Next Step' }).click();
+  assert.match(await nestTrace.locator('.trace-data').innerText(), /401 Unauthorized/);
+
+  await page.goto(`${base}#/lesson/rbac-multitenancy-isolation`, { waitUntil: 'domcontentloaded' });
+  const tenantTrace = page.locator('[data-visualization-id="trace-auth-tenant-boundary"]');
+  await tenantTrace.waitFor();
+  await tenantTrace.getByLabel('Visualization scenario').selectOption('1');
+  for (let i = 0; i < 3; i += 1) await tenantTrace.getByRole('button', { name: 'Next Step' }).click();
+  assert.match(await tenantTrace.locator('.trace-explanation').innerText(), /denied/i);
+
+  await page.goto(`${base}#/lesson/delivery-guarantees-retries-dlq`, { waitUntil: 'domcontentloaded' });
+  const leaseTrace = page.locator('[data-visualization-id="trace-worker-lease-crash"]');
+  await leaseTrace.waitFor();
+  for (let i = 0; i < 4; i += 1) await leaseTrace.getByRole('button', { name: 'Next Step' }).click();
+  assert.match(await leaseTrace.locator('.trace-explanation').innerText(), /lease stale/i);
+
+  // Independent transaction controls expose A/B interleavings without forcing a fixed playback order.
+  await page.goto(`${base}#/lesson/transactions-acid-mvcc`, { waitUntil: 'domcontentloaded' });
+  const transactions = page.locator('[data-visualization-id="trace-database-row-locks"]');
+  await transactions.waitFor();
+  await transactions.getByRole('button', { name: 'Advance A (0)' }).click();
+  await transactions.getByText('Step 1 of 6').waitFor();
+  await transactions.getByRole('button', { name: 'Advance B (0)' }).click();
+  await transactions.getByText('Step 2 of 6').waitFor();
+  assert.match(await transactions.locator('.trace-data').innerText(), /balance = 100/);
+  await transactions.getByRole('button', { name: 'Restart' }).click();
+  await transactions.getByRole('button', { name: 'Advance B (0)' }).click();
+  await transactions.getByText('Step 2 of 6').waitFor();
+  await transactions.getByRole('button', { name: 'Advance A (0)' }).click();
+  await transactions.getByText('Step 1 of 6').waitFor();
+  await page.goto(`${base}#/lesson/what-is-backend`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.exercise-card');
   // 4. Progress & Light/Dark theme persistence + Diagram re-render check
   await page.locator('.complete-btn').click();
   await page.waitForSelector('.complete-btn.completed');
@@ -150,8 +230,18 @@ try {
     const md = readFileSync(`../course/curriculum/${lesson.contentFile}`, 'utf8');
     const tree = parser.parse(md);
     for (const [name, selector] of [['exercise', '.exercise-card'], ['complete-implementation', '.complete-impl-card']]) {
-      const count = tree.children.filter(c => c.type === 'containerDirective' && c.name === name).length;
+      const count = findDirectives(tree.children, name).length;
       assert.equal(await page.locator(selector).count(), count, lesson.id + ' ' + name);
+    }
+    const visualizationCount = findDirectives(tree.children, 'visualization').length;
+    const visualizationCards = page.locator('.trace-card');
+    assert.equal(await visualizationCards.count(), visualizationCount, lesson.id + ' visualizations');
+    for (let index = 0; index < visualizationCount; index += 1) {
+      const card = visualizationCards.nth(index);
+      assert.equal(await card.getByText('Ready', { exact: true }).count(), 1, `${lesson.id} trace ${index} should start idle`);
+      await card.getByRole('button', { name: 'Next Step' }).click();
+      assert.match(await card.locator('.trace-step-meta').innerText(), /Step 1 of/);
+      await card.getByRole('button', { name: 'Restart' }).click();
     }
     assert.equal(await page.locator('.exercise-hints-list, .complete-impl-body').count(), 0);
     assert.equal(
@@ -196,7 +286,7 @@ try {
 
   assert.deepEqual(errors, [], `Browser errors: ${errors.join('; ')}`);
   console.log(
-    `Smoke passed on ${base}: ${lessons.length} lessons, ${arcs.length} modules, interactive exercises/hints/solutions/disclosures, keyboard nav, copy, theme, progress, all Mermaid SVGs, and mobile layout verified.`,
+    `Smoke passed on ${base}: ${lessons.length} lessons, ${arcs.length} modules, interactive exercises/hints/solutions/disclosures, stateful visualization controls/scenarios/failures, keyboard nav, copy, theme, progress, all Mermaid SVGs, and mobile layout verified.`,
   );
 } finally {
   await browser.close();

@@ -8,7 +8,7 @@ By the end of this lesson, you will be able to:
 - Identify the **trust boundary** between untrusted clients and authoritative backend servers, and predict the security failures that occur when invariants are enforced only on the client.
 - Trace the client-server request-response model, distinguishing transient in-memory computation from durable state ownership.
 - Contrast **stateless** and **stateful** server processes and explain why production backends separate application compute from durable storage.
-- Run a local Node.js client-server experiment that proves why a backend must reject tampered client payloads and recompute authoritative state itself.
+  - Reason about a local client-server experiment that demonstrates why a backend must reject tampered client payloads and recompute authoritative state itself. (Running the optional Node.js experiment is not required yet.)
 
 ---
 
@@ -63,6 +63,11 @@ flowchart LR
 
 Everything to the left of the trust boundary is **untrusted**. That does not mean your users are malicious; it means your backend cannot mathematically verify *which* program constructed the incoming bytes. A request arriving at your server claiming to come from your official web interface could just as easily have been typed by hand in a terminal.
 
+Before touching Node.js, trace the same idea as a system behavior. This simulation is conceptual: the labels describe responsibilities, not a required implementation stack.
+
+::::visualization{id="trace-backend-request-boundary" kind="backend" title="A request crosses the trust boundary"}
+::::
+
 ### Client-Side Validation vs. Server-Side Enforcement
 
 New programmers often confuse **usability validation** with **security enforcement**:
@@ -105,6 +110,11 @@ sequenceDiagram
     Store-->>Server: Committed result
     Server-->>Client: Response (Status Code + Headers + Body)
 ```
+
+Use the trace to follow where a request becomes authoritative: the client supplies intent, the application checks identity and policy, and storage supplies persisted facts. The response travels back only after those checks.
+
+::::visualization{id="trace-backend-request-response" kind="backend" title="Request, state lookup, and response"}
+::::
 
 Notice the separation between the **Backend Server** (compute) and the **Durable Store** (state). Understanding *where state lives* is the cornerstone of scalable backend design.
 
@@ -176,13 +186,38 @@ Notice a recurring pattern called **mass-assignment protection**: whenever a cli
 
 ---
 
-## Executable Local Experiment: Observing the Trust Boundary in Action
+::::exercise{id="ex-m01-trust-boundary-design" type="design-challenge" title="Decide which facts the server must own"}
 
-Let's run a real, self-contained client-server experiment on your machine using **Node.js 24** built-in modules only (no external packages required). Even if you have never written JavaScript before, the code uses straightforward functions, maps, and `try/catch` blocks; we will teach JavaScript and TypeScript systematically in [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers).
+A browser sends `POST /orders` with an item identifier, quantity, unit price, total, and requested role. Without writing code, separate the fields into (a) user intent the server may accept as input and (b) facts the server must derive or verify from authoritative state. Then trace what the server should do when the item is out of stock, the quantity is negative, or the caller has no active identity.
+
+**Constraints:** Explain the trust boundary and state one invariant that remains true after every accepted request. Do not assume a database, framework, language, or particular authentication technology.
+
+**Acceptance criteria:** Your design rejects invalid quantities, ignores client-supplied price/role, checks identity before protected effects, and describes an explicit success or error response for each case.
+
+:::hint{title="Separate intent from authority"}
+The client can express which item and how many it wants. It cannot establish the current price, stock, identity, or role by including those values in JSON.
+:::
+
+:::hint{title="Name the invariant"}
+For example, accepted orders must never make inventory negative, and the amount charged must equal the server's current catalog price multiplied by an allowed quantity.
+:::
+
+:::solution
+Accept only `itemId` and `quantity` as the requested intent. Reject a non-integer quantity outside the allowed positive range before changing state. Resolve the caller from a server-verified identity/session, load the catalog price and stock from authoritative storage, and reject an unknown item or insufficient stock. Apply stock decrement and order creation atomically so concurrent accepted requests cannot oversell. Ignore or reject client-supplied `unitPrice`, `total`, and `role`; return a created order with server-computed values only after durable success. Use an unauthenticated response when identity is absent, a validation response for an invalid quantity, and a conflict response for insufficient stock. Other designs can be valid if they preserve the same trust boundary and invariants.
+
+**Verification:** Re-read each field in the request and ask whether a malicious client can change it. Every derived fact must come from a trusted lookup or operation, not from the browser payload.
+:::
+::::
+
+## Optional Local Experiment: Observing the Trust Boundary in Action
+
+This experiment is optional at this point. The required learning activity is the conceptual trace above and the design exercise below; no Node.js, terminal, or framework knowledge is assumed. If you already have Node.js 24 and are comfortable running a small JavaScript program, the lab is self-contained and uses built-in modules only. Otherwise, continue with the explanation and return after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers) and [Node.js Runtime, Event Loop, and Concurrency Model](/lesson/nodejs-runtime-event-loop).
 
 In this experiment, a single script starts a genuine backend HTTP server listening on your local machine (`127.0.0.1`), then acts as two different clients sending requests over the local network interface:
 1. A **legitimate client** sending a valid order intent.
 2. A **tampered client** trying to exploit the server by injecting `"unitPriceCents": 1`, `"totalCents": 1`, and `"role": "admin"`, followed by a request with a negative quantity.
+
+The exercise blocks embedded in this optional lab are only for learners who choose to run it. They do not gate progress through the curriculum.
 
 Create a file named `trust-boundary-demo.mjs` with the following exact contents:
 

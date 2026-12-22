@@ -14,6 +14,9 @@ By the end of this lesson, you will be able to:
 
 ## The Motivating Engineering Problem: MVCC Alone Does Not Prevent Logic Bugs
 
+::::visualization{id="trace-database-deadlock" kind="database" title="A deadlock cycle and database recovery"}
+::::
+
 In Lesson 30 you learned that MVCC lets readers and writers run concurrently without blocking. That feels magical—until two concurrent transactions each read valid data, make a locally valid decision, and commit a **globally invalid state**.
 
 Consider a workspace storage quota in DocuFlow (`quota_bytes = 100 MB`, `used_bytes = 95 MB`):

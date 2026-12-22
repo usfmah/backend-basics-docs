@@ -61,6 +61,9 @@ Because the default thread pool has only **4 worker threads**, launching 4 slow 
 
 ## The Event Loop Phases and Microtask Queues
 
+::::visualization{id="trace-node-async-io" kind="eventloop" title="An I/O wait lets another request run"}
+::::
+
 When Node.js finishes running your top-level script, it enters the libuv event loop and keeps cycling until no active handles (open sockets, timers, pending I/O) remain. Each iteration ("tick") moves through a deterministic sequence of phases:
 
 ```mermaid
@@ -85,6 +88,9 @@ Let's examine the four phases you interact with every day:
 4. **Close Callbacks:** Executes cleanup handlers such as `socket.on('close', ...)` after a handle is abruptly destroyed.
 
 ### Microtasks vs. Macrotasks (and the Starvation Trap)
+
+::::visualization{id="trace-node-blocking" kind="eventloop" title="Blocking JavaScript delays every request in the process"}
+::::
 
 Timers, I/O callbacks, `setImmediate`, and close callbacks are **macrotasks** managed by libuv phases. Separate from libuv, JavaScript and Node.js maintain two **microtask queues** that drain **completely** after the current call stack empties and between callbacks—before the event loop advances to the next phase:
 

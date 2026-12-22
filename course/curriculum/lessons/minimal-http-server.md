@@ -1,5 +1,7 @@
 ## Foundation Lab: Where We Stand and What We Are Building
 
+**Optional first build.** This guided raw `node:http` server comes before the dedicated JavaScript/TypeScript and Node runtime lessons in the current sequence. Every implementation step explains the Node API behavior it needs, but you do not need to create this application now. If the runtime is unfamiliar, use the route/response contract and request-lifecycle explanations as a conceptual review, skip hands-on construction, then return after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers) and [Node.js Runtime, Event Loop, and Concurrency Model](/lesson/nodejs-runtime-event-loop). Later DocuFlow implementation milestones remain the required project-building path.
+
 Across the first seven lessons of Module 1, you traced every layer beneath a backend application:
 - Trust boundaries and authoritative server-owned state ([What Backend Engineering Is and Client-Server Architecture](/lesson/what-is-backend)),
 - Processes, threads, and non-blocking I/O ([Processes, Threads, and CPU-Bound vs I/O-Bound Work](/lesson/processes-threads-io)),

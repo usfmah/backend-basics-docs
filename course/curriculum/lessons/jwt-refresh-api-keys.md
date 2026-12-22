@@ -14,6 +14,9 @@ By the end of this lesson, you will be able to:
 
 ## The Motivating Engineering Problem
 
+::::visualization{id="trace-jwt-refresh" kind="auth" title="Access token verification and refresh rotation"}
+::::
+
 Stateful database-backed sessions (from [Stateful Sessions, Cookies, and Opaque Bearer Tokens](/lesson/sessions-cookies-bearer-tokens)) are simple, secure, and immediately revocable. So why do so many modern systems also use **JSON Web Tokens (JWTs)** and **API keys**?
 
 Consider two scenarios where a single shared session table hits architectural friction:

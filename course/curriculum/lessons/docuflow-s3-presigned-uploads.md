@@ -1,5 +1,8 @@
 ## Where DocuFlow Stands and What We Are Building
 
+::::visualization{id="trace-object-upload" kind="storage" title="Direct upload, verification, and asynchronous processing"}
+::::
+
 At the end of [DocuFlow Milestone 4: Workspace RBAC, Tenant Isolation, and Security Tests](/lesson/docuflow-rbac-tenant-isolation), your `docuflow/` NestJS 12 + TypeScript (`nodenext`) application has:
 
 - PostgreSQL 17 running in Docker Compose (`127.0.0.1:56432`, database `docuflow`), migrated via `001_workspaces_and_documents.sql` and `002_identity_and_sessions.sql`.

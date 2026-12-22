@@ -60,6 +60,9 @@ flowchart TD
 
 ## TCP Internals: Turning Unreliable Packets Into a Reliable Byte Stream
 
+::::visualization{id="trace-tcp-retransmission" kind="network" title="TCP handshake, loss, retransmission, and reassembly"}
+::::
+
 **TCP (Transmission Control Protocol)** gives your backend code a remarkably clean illusion: an ordered, lossless, bidirectional **stream of bytes** between two sockets. Under the hood, the OS kernel works hard to uphold that illusion.
 
 ### 1. The Three-Way Handshake and Connection Teardown
@@ -143,6 +146,11 @@ To send discrete messages over TCP, the **Application Layer** must implement **f
 
 ## UDP: Unreliable, Fast, Message-Oriented Datagrams
 
+The next trace makes one limitation visible: UDP itself does not retry a lost datagram. If an application needs delivery guarantees, it must define them above UDP.
+
+::::visualization{id="trace-udp-loss" kind="network" title="A UDP datagram can disappear without transport retry"}
+::::
+
 **UDP (User Datagram Protocol)** strips transport down to the bare minimum: an **8-byte header** containing only Source Port, Destination Port, Length, and Checksum (compared to TCP's 20–60 byte header).
 
 | Property | TCP | UDP |
@@ -159,6 +167,8 @@ Notice that last item: **QUIC** (the transport under **HTTP/3**) runs on top of 
 ---
 
 ## Executable Local Experiment: Proving TCP Stream Coalescing, Length-Prefixed Framing, and UDP Datagrams
+
+**Optional early experiment.** The conceptual packet-loss and datagram traces are the required learning path here. The executable lab uses Node.js transport APIs before those receive a focused introduction; if Node.js is new to you, defer implementation until after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers) and [Node.js Runtime, Event Loop, and Concurrency Model](/lesson/nodejs-runtime-event-loop).
 
 Let's prove both transport models live on your machine using **Node.js 24 built-ins only** (`node:net` and `node:dgram`).
 

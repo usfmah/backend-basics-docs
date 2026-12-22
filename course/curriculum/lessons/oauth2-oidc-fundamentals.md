@@ -14,6 +14,9 @@ By the end of this lesson, you will be able to:
 
 ## The Motivating Engineering Problem
 
+::::visualization{id="trace-oauth-pkce" kind="auth" title="OAuth authorization code with PKCE across trust boundaries"}
+::::
+
 Before OAuth 2.0 existed, if a new scheduling app wanted to import your Google Calendar events or a document importer wanted to pull files from your GitHub repositories, it asked for something terrifying: **"Enter your Google email and Google password right here."**
 
 That anti-pattern—called the **password anti-pattern**—broke every principle of least privilege:

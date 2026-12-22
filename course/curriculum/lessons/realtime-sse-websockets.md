@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-sse-stream" kind="realtime" title="An SSE update travels from worker to browser"}
+::::
+
 Before starting this lesson, make sure you have completed [HTTP, HTTPS, TLS, and the End-to-End Request Lifecycle](/lesson/http-https-tls), [Streams, Backpressure, and Multipart Form Uploads](/lesson/streams-backpressure-multipart), and [Webhooks Architecture, HMAC Signatures, Replay Protection, and SSRF Defense](/lesson/webhooks-signatures-outbox).
 
 By the end of this lesson, you will be able to:

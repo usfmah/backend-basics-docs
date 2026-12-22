@@ -1,5 +1,8 @@
 ## Prerequisites and Learning Objectives
 
+::::visualization{id="trace-cache-stampede" kind="cache" title="A synchronized expiry creates a cache stampede"}
+::::
+
 Before starting this lesson, review [Caching Fundamentals, Cache-Aside, TTL, Eviction, and Invalidation](/lesson/caching-fundamentals-invalidation), [Node.js Internals, V8, libuv, and the Event Loop](/lesson/nodejs-runtime-event-loop), and [Redis-Backed Queues, BullMQ Internals, Concurrency, and Crash Recovery](/lesson/redis-queues-bullmq-architecture).
 
 By the end of this lesson, you will be able to:

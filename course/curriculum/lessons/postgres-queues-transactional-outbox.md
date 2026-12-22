@@ -32,6 +32,9 @@ Every single one of these bugs has a clean, mathematically sound solution in Pos
 
 ## Solving Dual Writes: The Transactional Outbox Pattern
 
+::::visualization{id="trace-transactional-outbox" kind="queue" title="Database commit, outbox relay, and worker delivery"}
+::::
+
 The **Transactional Outbox** pattern eliminates dual writes by relying on a single ACID guarantee you already have: **writes to two tables (or columns) inside one PostgreSQL transaction either both commit or both roll back.**
 
 There are two ways to apply it:

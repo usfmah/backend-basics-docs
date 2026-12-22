@@ -12,6 +12,9 @@ By the end of this lesson, you will be able to:
 
 ## The Engineering Problem: Putting Cross-Cutting Logic in the Wrong Layer
 
+::::visualization{id="trace-nest-guards-pipes-errors" kind="nest" title="Successful and rejected NestJS requests"}
+::::
+
 Every backend request requires far more than running one service method. For a single `POST /api/v1/workspaces/acme/documents` request in DocuFlow, the server must:
 
 1. Generate and attach an `X-Request-ID` header and start a request timer.

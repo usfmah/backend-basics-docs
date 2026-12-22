@@ -14,6 +14,9 @@ By the end of this lesson, you will be able to:
 
 ## The Engineering Problem: Why You Never Expose One Raw App Process Directly to the Internet
 
+::::visualization{id="trace-reverse-proxy" kind="http" title="Reverse proxy routing and HTTP response path"}
+::::
+
 Imagine you build your backend server in Node.js listening on port `3000` and attach it directly to the public internet. Four immediate production problems appear:
 
 1. **Single point of failure & zero-downtime deploys**: The moment you restart that process to deploy a bug fix—or if it crashes—100% of your users see `ECONNREFUSED`.
@@ -128,6 +131,8 @@ Two ironclad security rules prevent this:
 ---
 
 ## Executable Local Experiment: Building a Real L7 Reverse Proxy With Failover
+
+**Optional early experiment.** This is an executable Node.js network server, while the dedicated Node lessons come later. The required activity is to trace proxy routing, health selection, and failure behavior above. If Node.js is unfamiliar, return after [JavaScript and TypeScript Transition Guide for Programmers](/lesson/js-ts-for-programmers) and [Node.js Runtime, Event Loop, and Concurrency Model](/lesson/nodejs-runtime-event-loop).
 
 Let's build a real, runnable **L7 Reverse Proxy and Load Balancer** using **Node.js 24 built-ins only** (`node:http`).
 
